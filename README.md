@@ -1,16 +1,19 @@
-# <Agent ID> · <Agent name>
+# Table Reservation Agent
 
-> One line: what this agent does and who it helps.
+> A WhatsApp-first AI agent that helps restaurant and café managers manage table reservations, availability, confirmations, and reminders.
 
 Built in the **Ziro.digital 20-Day Agent Internship**.
 
 ## Who uses it
-<Who the users are and the problem they face today. Full detail in PROBLEM.md.>
+Restaurant and café managers who currently manage customer reservations manually through phone calls, WhatsApp messages, or notebooks. They need a reliable way to check table availability, create and manage reservations, and communicate with customers while reducing booking conflicts and no-shows.
+
+Full details in `PROBLEM.md`.
 
 ## What it does
-- <Thing 1>
-- <Thing 2>
-- <Thing 3>
+- Checks table availability based on reservation details.
+- Creates, updates, and cancels table reservations.
+- Sends WhatsApp reservation confirmations and reminders.
+- Requests manager approval before sensitive actions, including bookings for groups above 10, private-area bookings, and deposit requests.
 
 ## How it works
 <Short explanation + the graph diagram from DESIGN.md.>
