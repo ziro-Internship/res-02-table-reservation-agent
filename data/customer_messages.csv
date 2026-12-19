@@ -1,0 +1,201 @@
+message_id,reservation_id,guest_phone,message_text,intent,requires_clarification,approval_required
+MSG0001,,+1-555-0141,"Hi, do you have a table for 12 7:30 PM on Jan 14?",check_availability,false,true
+MSG0002,,+1-555-0163,Can you reserve a table for my family tonight?,ambiguous_request,true,false
+MSG0003,ff50bde4-3825-47b8-9cab-cc97663f1c97,+1-555-0174,Can we get a private dining area for 8 guests 2027-01-04 around 12:00?,book_table,false,true
+MSG0004,ff01cf99-988c-44c9-a1b1-cd2262801c45,+1-555-0108,"Hi, can I change my booking for 8 people (11:00 AM on Jan 06) to 12:00 instead?",modify_reservation,false,false
+MSG0005,287d06ca-6f4c-469a-8b22-d3081c8eaee9,+1-555-0143,"Hi, can I get a table for 8 this Tuesday at 6:00 PM?",book_table,false,false
+MSG0006,5fb8d16c-2720-497d-b2eb-d6899be578c7,+1-555-0164,"Hi, can I get a table for 3 2027-01-08 around 19:30?",book_table,false,false
+MSG0007,,+1-555-0130,"Hi, do you have a table for 2 9:00 PM on Jan 12?",check_availability,false,false
+MSG0008,,+1-555-0170,"Hi, can I book a table for tomorrow evening?",ambiguous_request,true,false
+MSG0009,3985c3cf-3f76-4e1d-9efa-21977394988f,+1-555-0166,"Hi, can I book a table for 2 2026-12-20 around 14:00? Note: Outdoor seating preferred.",book_table,false,false
+MSG0010,dc1110c1-080a-4dfb-a7c9-9b26114125c6,+1-555-0129,"Hi, can I change my booking for 5 people (2:30 PM on Jan 05) to 15:00 instead?",modify_reservation,false,false
+MSG0011,c8dcd19f-3e35-4128-b900-f7f993829b43,+1-555-0173,I need a table for 16 people this Saturday at 12:00 PM. Family gathering,book_table,false,true
+MSG0012,a56c0941-fbf2-4050-a748-dbcfac619e63,+1-555-0106,Can we get a private dining area for 4 guests 2027-01-01 around 19:00?,book_table,false,true
+MSG0013,,+1-555-0154,Checking if you have an open table for 6 guests 12:00 PM on Jan 14.,check_availability,false,false
+MSG0014,,+1-555-0130,Looking to book for a few friends on Friday.,ambiguous_request,true,false
+MSG0015,f512c4c3-b253-4218-ac4a-37ea490617f2,+1-555-0158,Please cancel my reservation for 10 guests 2026-12-24 around 14:30.,cancel_reservation,false,false
+MSG0016,7a0ecfea-958c-49ba-8cd6-20c20ea2622b,+1-555-0140,"Hi, can I change my booking for 10 people (12:00 PM on Dec 21) to 13:00 instead?",modify_reservation,false,false
+MSG0017,91d63f78-e3e9-4e99-b10c-718b1eb0e38a,+1-555-0151,"Hi, can I get a table for 4 this Friday at 12:30 PM?",book_table,false,false
+MSG0018,21813d25-6552-48a6-83ff-50113d1a85dd,+1-555-0140,"Hi, can I book a table for 4 2026-12-30 around 12:00? Note: Family gathering.",book_table,false,false
+MSG0019,,+1-555-0109,Any availability for 3 people 12:00 PM on Jan 17?,check_availability,false,false
+MSG0020,,+1-555-0138,Looking to book for a few friends on Friday.,ambiguous_request,true,false
+MSG0021,35ebd32d-9ad6-40ab-8821-2ddb45b89cd9,+1-555-0119,I need a table for 14 people 2027-01-17 around 11:00. Large group above 10 guests,book_table,false,true
+MSG0022,fad409e2-a319-4cb4-a17d-65a0c56811cd,+1-555-0142,"Hi, can I change my booking for 8 people (9:30 PM on Jan 12) to 19:00 instead?",modify_reservation,false,true
+MSG0023,8d7248e2-951f-48d0-9e84-f058d5a804eb,+1-555-0104,"Hi, we'd like to book for 8 guests this Thursday at 11:30 AM. Do you require a deposit for this booking?",book_table,false,true
+MSG0024,1a50aec3-aabc-45fa-bfe1-2e47ae9bec36,+1-555-0126,"Hi, can I book a table for 5 2026-12-25 around 13:30? Note: Extra space for children.",book_table,false,false
+MSG0025,,+1-555-0131,Checking if you have an open table for 2 guests 11:30 AM on Jan 16.,check_availability,false,false
+MSG0026,,+1-555-0139,"Hey, I need a table for four soon. What times are open?",ambiguous_request,true,false
+MSG0027,adf4e62d-6651-429e-8268-690ba43825b5,+1-555-0144,"Hi, can I book a table for 10 2026-12-20 around 12:30? Note: Outdoor seating preferred.",book_table,false,false
+MSG0028,ba81edd9-587e-4344-af3f-920c98b8e4cc,+1-555-0113,"Hi, can I change my booking for 5 people (12:30 PM on Jan 08) to 13:00 instead?",modify_reservation,false,false
+MSG0029,89d7fd6c-ce77-4f00-acf2-7e7685197ff4,+1-555-0100,"Hi, can I book a table for 4 this Saturday at 12:30 PM? Note: Outdoor seating preferred.",book_table,false,false
+MSG0030,5380b904-688c-4015-aab9-7e494f2d4796,+1-555-0164,"Hi, can I book a table for 6 2027-01-06 around 13:00? Note: Vegetarian guests.",book_table,false,false
+MSG0031,,+1-555-0178,"Hi, do you have a table for 11 2:30 PM on Dec 29?",check_availability,false,true
+MSG0032,,+1-555-0160,"Hey, I need a table for four soon. What times are open?",ambiguous_request,true,false
+MSG0033,25b8fd4b-32fa-4de8-8e7a-e7f639820cff,+1-555-0139,"Hi, we'd like to book for 6 guests 2026-12-27 around 21:00. Do you require a deposit for this booking?",book_table,false,true
+MSG0034,25c73c44-3e75-43b4-a64f-a6637e8f8095,+1-555-0149,"Hi, can I change my booking for 2 people (8:00 PM on Jan 13) to 21:00 instead?",modify_reservation,false,false
+MSG0035,eadf5085-3fcb-4546-8eb2-25790cdb1ca4,+1-555-0159,"Hi, can I book a table for 2 this Thursday at 9:30 PM? Note: Family gathering.",book_table,false,false
+MSG0036,722764e6-8c41-461b-a827-a1b9d4a02e53,+1-555-0154,"Hi, can I book a table for 3 2027-01-03 around 18:00? Note: Family gathering.",book_table,false,false
+MSG0037,,+1-555-0130,Checking if you have an open table for 4 guests 7:30 PM on Dec 28.,check_availability,false,false
+MSG0038,,+1-555-0149,Can you reserve a table for my family tonight?,ambiguous_request,true,false
+MSG0039,f2311f17-9586-4a76-8511-55ffe7a37e81,+1-555-0149,"Hi, can I book a table for 2 2027-01-04 around 11:30? Note: Extra space for children.",book_table,false,false
+MSG0040,ccc42903-8bcf-43a1-bc10-fa52bf5d2fdf,+1-555-0168,"Hi, can I change my booking for 4 people (6:30 PM on Dec 27) to 19:00 instead?",modify_reservation,false,false
+MSG0041,20ac3703-eb67-446a-b7a6-e17cd72b6108,+1-555-0121,I need a table for 11 people this Thursday at 11:00 AM. Family gathering,book_table,false,true
+MSG0042,74672cd9-362f-4e5c-93cd-6268610cf373,+1-555-0133,Can we get a private dining area for 8 guests 2027-01-13 around 20:30?,book_table,false,true
+MSG0043,,+1-555-0169,"Hi, do you have a table for 8 11:00 AM on Dec 22?",check_availability,false,false
+MSG0044,,+1-555-0130,"Hey, I need a table for four soon. What times are open?",ambiguous_request,true,false
+MSG0045,9424aed5-1bac-4c15-8fa0-3f26f6f7f0cc,+1-555-0120,"Hi, can I book a table for 2 2027-01-07 around 20:30? Note: Vegetarian guests.",book_table,false,false
+MSG0046,d9acd158-4d34-45c5-85c1-4eb4b27b3d90,+1-555-0113,"Hi, can I change my booking for 2 people (8:30 PM on Dec 31) to 21:00 instead?",modify_reservation,false,false
+MSG0047,6efb63b1-1b04-4863-bd7d-dbedd284476c,+1-555-0153,"Hi, can I book a table for 5 this Monday at 1:30 PM? Note: Family gathering.",book_table,false,false
+MSG0048,c64ee6e3-89c5-431a-ab6c-1016cee624d0,+1-555-0178,"Hi, can I book a table for 8 2027-01-02 around 18:30? Note: Family gathering.",book_table,false,false
+MSG0049,,+1-555-0157,Any availability for 6 people 9:30 PM on Dec 20?,check_availability,false,false
+MSG0050,,+1-555-0143,Can you reserve a table for my family tonight?,ambiguous_request,true,false
+MSG0051,b63b4dc3-a559-4463-b9e1-3ceab0cbc61f,+1-555-0130,I need a table for 16 people 2027-01-14 around 11:00. Family gathering,book_table,false,true
+MSG0052,87ea7ff5-8db0-4746-b927-99735e781fd7,+1-555-0174,"Hi, can I change my booking for 8 people (7:30 PM on Jan 12) to 20:00 instead?",modify_reservation,false,true
+MSG0053,1e9b23bc-50c7-4006-b14d-3441b8a6171f,+1-555-0115,"Hi, we'd like to book for 8 guests this Saturday at 9:30 PM. Do you require a deposit for this booking?",book_table,false,true
+MSG0054,3a3c563e-4bd6-4ee6-b1b1-b099d52721e7,+1-555-0112,"Hi, can I book a table for 5 2026-12-29 around 11:00? Note: Birthday celebration.",book_table,false,false
+MSG0055,,+1-555-0137,Checking if you have an open table for 8 guests 11:30 AM on Jan 16.,check_availability,false,false
+MSG0056,,+1-555-0106,Do you have any space this weekend for dinner?,ambiguous_request,true,false
+MSG0057,4dc82a1e-f2f9-45fa-9016-4161cfa701cd,+1-555-0119,"Hi, can I book a table for 2 2026-12-23 around 20:00? Note: High chair required.",book_table,false,false
+MSG0058,9191b363-4e2d-4645-adc7-cac7fd72b050,+1-555-0175,"Hi, can I change my booking for 2 people (2:00 PM on Jan 13) to 15:00 instead?",modify_reservation,false,false
+MSG0059,00af5b3a-2812-459a-9337-739e8d4f5d27,+1-555-0122,"Hi, can I book a table for 6 this Monday at 9:30 PM? Note: Family gathering.",book_table,false,false
+MSG0060,ec856f37-3bc1-4987-aff8-754d1238d630,+1-555-0158,"Hi, can I book a table for 4 2027-01-02 around 12:00? Note: High chair required.",book_table,false,false
+MSG0061,,+1-555-0107,Any availability for 14 people 9:30 PM on Dec 23?,check_availability,false,true
+MSG0062,,+1-555-0163,Looking to book for a few friends on Friday.,ambiguous_request,true,false
+MSG0063,d248a9a7-ac1a-4554-83c7-5611ffe3fa49,+1-555-0102,Can we get a private dining area for 10 guests 2026-12-21 around 13:30?,book_table,false,true
+MSG0064,f8140102-7de1-4dfe-9072-5b5ca2814044,+1-555-0155,"Hi, can I change my booking for 2 people (8:30 PM on Dec 31) to 21:00 instead?",modify_reservation,false,false
+MSG0065,49c8a43f-7ed7-4ed7-b194-990b6961929e,+1-555-0142,"Hi, can I get a table for 6 this Sunday at 12:30 PM?",book_table,false,false
+MSG0066,a85c6e4a-004b-4fab-bcf5-6188d32e6dcd,+1-555-0165,"Hi, can I book a table for 10 2027-01-02 around 11:00? Note: Family gathering.",book_table,false,false
+MSG0067,,+1-555-0156,Any availability for 10 people 6:30 PM on Jan 18?,check_availability,false,false
+MSG0068,,+1-555-0130,Can you reserve a table for my family tonight?,ambiguous_request,true,false
+MSG0069,6a5d932b-45ff-4c83-b495-db4e82456fb4,+1-555-0137,"Hi, can I book a table for 8 2026-12-27 around 21:00? Note: Family gathering.",book_table,false,false
+MSG0070,c5ce099c-46b8-4659-91df-12d7dd30de89,+1-555-0117,"Hi, can I change my booking for 6 people (6:00 PM on Jan 18) to 19:00 instead?",modify_reservation,false,false
+MSG0071,dd81b7f5-7d59-41c6-a8f1-e091ffb8102d,+1-555-0174,I need a table for 12 people this Wednesday at 9:30 PM. Family gathering,book_table,false,true
+MSG0072,b28f41de-fb14-4bc3-b04b-8590de9e3757,+1-555-0141,Can we get a private dining area for 6 guests 2027-01-01 around 14:30?,book_table,false,true
+MSG0073,,+1-555-0119,"Hi, do you have a table for 10 9:00 PM on Jan 16?",check_availability,false,false
+MSG0074,,+1-555-0119,Looking to book for a few friends on Friday.,ambiguous_request,true,false
+MSG0075,c268283e-e32f-4e63-b7fd-dd71a075e927,+1-555-0140,"Hi, can I get a table for 8 2027-01-08 around 12:00?",book_table,false,false
+MSG0076,c2a79689-1933-418c-ba74-57616f18c108,+1-555-0111,"Hi, can I change my booking for 2 people (6:00 PM on Dec 25) to 19:00 instead?",modify_reservation,false,false
+MSG0077,3e83b91f-2544-4fe0-ae41-7d475ff595ea,+1-555-0145,"Hi, can I book a table for 10 this Thursday at 1:00 PM? Note: Extra space for children.",book_table,false,false
+MSG0078,e9af299d-7f67-4eec-bda7-0577aee1e86b,+1-555-0179,"Hi, can I book a table for 3 2027-01-03 around 18:30? Note: High chair required.",book_table,false,false
+MSG0079,,+1-555-0136,Checking if you have an open table for 8 guests 6:30 PM on Jan 07.,check_availability,false,false
+MSG0080,,+1-555-0125,Do you have any space this weekend for dinner?,ambiguous_request,true,false
+MSG0081,af908e3c-dd75-4e98-90e0-b95f0212b554,+1-555-0135,I need a table for 11 people 2027-01-12 around 21:30. Birthday celebration,book_table,false,true
+MSG0082,c16d83ed-ad81-48bd-8029-13ec9ef2b93e,+1-555-0124,"Hi, can I change my booking for 6 people (11:30 AM on Dec 23) to 12:00 instead?",modify_reservation,false,true
+MSG0083,53a3dd5a-4b8c-4bdc-a8dd-5e5a1712fb16,+1-555-0116,"Hi, we'd like to book for 12 guests this Saturday at 1:30 PM. Do you require a deposit for this booking?",book_table,false,true
+MSG0084,bf1e8366-4b8e-43d4-8e76-07adf7a67b94,+1-555-0161,"Hi, can I book a table for 5 2027-01-03 around 12:00? Note: Window seat preferred.",book_table,false,false
+MSG0085,,+1-555-0146,Any availability for 4 people 7:30 PM on Jan 03?,check_availability,false,false
+MSG0086,,+1-555-0129,"Hi, can I book a table for tomorrow evening?",ambiguous_request,true,false
+MSG0087,f23e323d-0b9b-4934-a3c8-6d301dde7969,+1-555-0152,Please cancel my reservation for 2 guests 2027-01-04 around 12:00.,cancel_reservation,false,false
+MSG0088,b24cc64f-be3e-4e57-b30a-9e32aba4fc03,+1-555-0147,"Hi, can I change my booking for 10 people (1:30 PM on Jan 07) to 14:00 instead?",modify_reservation,false,false
+MSG0089,08601833-479d-4cda-b396-ea37f065c817,+1-555-0152,"Hi, can I book a table for 5 this Sunday at 9:00 PM? Note: High chair required.",book_table,false,false
+MSG0090,5bd20c98-a513-4ea0-ba53-e34de6d5901d,+1-555-0169,"Hi, can I book a table for 2 2026-12-28 around 14:00? Note: Extra space for children.",book_table,false,false
+MSG0091,,+1-555-0102,"Hi, do you have a table for 12 12:00 PM on Dec 26?",check_availability,false,true
+MSG0092,,+1-555-0176,"Hey, I need a table for four soon. What times are open?",ambiguous_request,true,false
+MSG0093,96bf10ab-3ce9-45e7-89d6-a63bca3c6f5f,+1-555-0145,"Hi, we'd like to book for 10 guests 2026-12-25 around 18:00. Do you require a deposit for this booking?",book_table,false,true
+MSG0094,5cae9610-c72c-4fe3-b2c2-2a1679eb4168,+1-555-0108,"Hi, can I change my booking for 10 people (2:00 PM on Jan 03) to 15:00 instead?",modify_reservation,false,false
+MSG0095,66d06371-d8e8-4ebb-ba9e-8eefffa361be,+1-555-0107,"Hi, can I book a table for 6 this Monday at 9:00 PM? Note: Window seat preferred.",book_table,false,false
+MSG0096,95da75c1-a211-40f9-9fd3-4579466772ce,+1-555-0116,"Hi, can I book a table for 10 2027-01-01 around 18:30? Note: Outdoor seating preferred.",book_table,false,false
+MSG0097,,+1-555-0170,"Hi, do you have a table for 8 7:30 PM on Jan 02?",check_availability,false,false
+MSG0098,,+1-555-0154,Can you reserve a table for my family tonight?,ambiguous_request,true,false
+MSG0099,f4e559e5-9622-4348-8f5a-e9d38e6e5003,+1-555-0116,Please cancel my reservation for 10 guests 2027-01-10 around 12:30.,cancel_reservation,false,false
+MSG0100,4ffca6b1-99b4-49d4-89a2-14aef7e8f8e5,+1-555-0106,"Hi, can I change my booking for 5 people (2:00 PM on Jan 07) to 15:00 instead?",modify_reservation,false,false
+MSG0101,1d691fba-5e18-4b24-8e67-6a01d86a6460,+1-555-0144,I need a table for 14 people this Sunday at 8:00 PM. Birthday celebration,book_table,false,true
+MSG0102,4f199ec0-c32d-4526-b3e4-110a45f50c52,+1-555-0123,Can we get a private dining area for 8 guests 2026-12-20 around 13:00?,book_table,false,true
+MSG0103,,+1-555-0103,Any availability for 12 people 7:00 PM on Jan 03?,check_availability,false,true
+MSG0104,,+1-555-0110,Do you have any space this weekend for dinner?,ambiguous_request,true,false
+MSG0105,585d3f86-1d23-44e6-8329-20b7c143f426,+1-555-0127,"Hi, can I book a table for 6 2026-12-29 around 21:30? Note: Window seat preferred.",book_table,false,false
+MSG0106,36136e15-f200-4261-8d29-d1ab345512f7,+1-555-0100,"Hi, can I change my booking for 3 people (7:00 PM on Dec 29) to 20:00 instead?",modify_reservation,false,false
+MSG0107,3ae88926-b423-4cde-8857-511761554667,+1-555-0116,"Hi, can I book a table for 10 this Tuesday at 8:00 PM? Note: Outdoor seating preferred.",book_table,false,false
+MSG0108,b5a1b949-6788-4209-92ca-525a6de59332,+1-555-0173,"Hi, can I book a table for 6 2026-12-23 around 20:00? Note: Vegetarian guests.",book_table,false,false
+MSG0109,,+1-555-0146,Any availability for 4 people 8:00 PM on Jan 07?,check_availability,false,false
+MSG0110,,+1-555-0142,Can you reserve a table for my family tonight?,ambiguous_request,true,false
+MSG0111,9a36d1ec-2c6a-4e9a-b280-67a14187222b,+1-555-0118,I need a table for 12 people 2026-12-22 around 13:30. Birthday celebration,book_table,false,true
+MSG0112,9fe0a8c7-fc8d-4b93-a2a2-e91fa49b1cd9,+1-555-0172,"Hi, can I change my booking for 8 people (1:30 PM on Dec 30) to 14:00 instead?",modify_reservation,false,true
+MSG0113,12fe28bf-81e0-4489-9a18-e2a30e614bcd,+1-555-0175,"Hi, we'd like to book for 10 guests this Sunday at 11:00 AM. Do you require a deposit for this booking?",book_table,false,true
+MSG0114,949077c2-7674-456f-a26d-719d81cf3252,+1-555-0176,"Hi, can I get a table for 10 2027-01-03 around 14:30?",book_table,false,false
+MSG0115,,+1-555-0157,Checking if you have an open table for 5 guests 1:00 PM on Jan 05.,check_availability,false,false
+MSG0116,,+1-555-0166,"Hey, I need a table for four soon. What times are open?",ambiguous_request,true,false
+MSG0117,da003f16-b946-4bcf-8082-cbb948bddb3e,+1-555-0149,Please cancel my reservation for 3 guests 2026-12-22 around 13:30.,cancel_reservation,false,false
+MSG0118,4f40c22f-15b0-4530-b020-e992b576255e,+1-555-0176,"Hi, can I change my booking for 10 people (7:00 PM on Jan 09) to 20:00 instead?",modify_reservation,false,false
+MSG0119,822c4d32-6c64-4c15-aba3-01cba561e1e9,+1-555-0111,"Hi, can I get a table for 5 this Thursday at 6:00 PM?",book_table,false,false
+MSG0120,27aa7cbc-2337-4bbc-bffe-77c839feb99c,+1-555-0124,"Hi, can I book a table for 2 2027-01-16 around 12:00? Note: Vegetarian guests.",book_table,false,false
+MSG0121,,+1-555-0116,"Hi, do you have a table for 12 1:30 PM on Jan 13?",check_availability,false,true
+MSG0122,,+1-555-0178,"Hi, can I book a table for tomorrow evening?",ambiguous_request,true,false
+MSG0123,c4f9eccd-7630-48a7-b0ca-fdd8fc043f08,+1-555-0173,"Hi, we'd like to book for 10 guests 2027-01-05 around 20:00. Do you require a deposit for this booking?",book_table,false,true
+MSG0124,ef2ddcc4-8df6-41da-9f07-c1a5dfc620ce,+1-555-0161,"Hi, can I change my booking for 2 people (1:30 PM on Jan 03) to 14:00 instead?",modify_reservation,false,false
+MSG0125,808389c8-657e-41c9-8da2-3e5c6a36af18,+1-555-0103,"Hi, can I book a table for 5 this Friday at 12:30 PM? Note: High chair required.",book_table,false,false
+MSG0126,eada79a3-4970-4d9a-89ce-3cfb2339ba19,+1-555-0118,"Hi, can I book a table for 8 2027-01-13 around 21:30? Note: Birthday celebration.",book_table,false,false
+MSG0127,,+1-555-0132,"Hi, do you have a table for 10 6:00 PM on Dec 23?",check_availability,false,false
+MSG0128,,+1-555-0179,"Hey, I need a table for four soon. What times are open?",ambiguous_request,true,false
+MSG0129,aa143cd8-2ff3-4de4-aaa4-2c9f92170475,+1-555-0130,"Hi, can I book a table for 2 2026-12-22 around 11:30? Note: Outdoor seating preferred.",book_table,false,false
+MSG0130,c9dc72b8-5b6a-4102-8428-7378bf5023f4,+1-555-0132,"Hi, can I change my booking for 2 people (12:30 PM on Dec 27) to 13:00 instead?",modify_reservation,false,false
+MSG0131,76f186ab-af47-4b49-8775-e395d49405f0,+1-555-0122,I need a table for 16 people this Friday at 1:00 PM. Birthday celebration,book_table,false,true
+MSG0132,83f02dc7-4f61-4217-aef1-669450cae32d,+1-555-0105,Can we get a private dining area for 10 guests 2027-01-04 around 18:00?,book_table,false,true
+MSG0133,,+1-555-0142,Checking if you have an open table for 12 guests 9:30 PM on Jan 12.,check_availability,false,true
+MSG0134,,+1-555-0166,"Hey, I need a table for four soon. What times are open?",ambiguous_request,true,false
+MSG0135,6d15f16f-b7b8-41a5-9a45-693d7227890e,+1-555-0139,"Hi, can I book a table for 3 2026-12-31 around 21:00? Note: Family gathering.",book_table,false,false
+MSG0136,67fd64c4-a334-458a-abd2-b5121335e5db,+1-555-0107,"Hi, can I change my booking for 5 people (1:30 PM on Dec 20) to 14:00 instead?",modify_reservation,false,false
+MSG0137,084a6780-9136-41f8-b310-46dc6202bee6,+1-555-0146,"Hi, can I book a table for 3 this Thursday at 7:30 PM? Note: Family gathering.",book_table,false,false
+MSG0138,3fe68c9c-4758-467b-a649-9cdc507b9072,+1-555-0150,"Hi, can I get a table for 2 2027-01-12 around 13:30?",book_table,false,false
+MSG0139,,+1-555-0133,Checking if you have an open table for 4 guests 9:00 PM on Jan 11.,check_availability,false,false
+MSG0140,,+1-555-0122,"Hi, can I book a table for tomorrow evening?",ambiguous_request,true,false
+MSG0141,3967e60a-823d-4107-9c8a-c066cb2fafa3,+1-555-0122,I need a table for 11 people 2027-01-14 around 13:00. Large group above 10 guests,book_table,false,true
+MSG0142,2138afe0-8d38-4bd8-bba6-abf7cdbcc653,+1-555-0159,"Hi, can I change my booking for 4 people (8:30 PM on Dec 29) to 21:00 instead?",modify_reservation,false,true
+MSG0143,12fc7a87-a470-4d48-9128-b9b1f8ede0ca,+1-555-0116,"Hi, we'd like to book for 12 guests this Sunday at 7:00 PM. Do you require a deposit for this booking?",book_table,false,true
+MSG0144,d4d60735-0e2f-4958-9e43-1e06e9247069,+1-555-0164,"Hi, can I book a table for 2 2026-12-29 around 13:00? Note: Birthday celebration.",book_table,false,false
+MSG0145,,+1-555-0136,"Hi, do you have a table for 10 6:00 PM on Dec 24?",check_availability,false,false
+MSG0146,,+1-555-0119,"Hi, can I book a table for tomorrow evening?",ambiguous_request,true,false
+MSG0147,9e3c5a88-6aa5-4e6d-9277-9574c4576cc3,+1-555-0126,"Hi, can I book a table for 2 2027-01-17 around 18:30? Note: Family gathering.",book_table,false,false
+MSG0148,0f5675f8-b048-4aa1-92ae-5c22741b77f5,+1-555-0138,"Hi, can I change my booking for 3 people (9:30 PM on Jan 02) to 19:00 instead?",modify_reservation,false,false
+MSG0149,586a346a-dc5b-47d1-bcef-1972bbf483ce,+1-555-0140,"Hi, can I book a table for 6 this Wednesday at 7:00 PM? Note: Birthday celebration.",book_table,false,false
+MSG0150,0cf477ef-18c8-4616-a410-8e9a3f779cae,+1-555-0157,"Hi, can I book a table for 4 2027-01-16 around 20:00? Note: Extra space for children.",book_table,false,false
+MSG0151,,+1-555-0124,"Hi, do you have a table for 16 6:30 PM on Jan 17?",check_availability,false,true
+MSG0152,,+1-555-0130,Can you reserve a table for my family tonight?,ambiguous_request,true,false
+MSG0153,673ba8bd-c38c-4dec-9da3-9a73ba3df7ff,+1-555-0133,"Hi, we'd like to book for 10 guests 2027-01-01 around 11:00. Do you require a deposit for this booking?",book_table,false,true
+MSG0154,d3479a3b-479b-4637-8cc3-6f3bc3affcfe,+1-555-0157,"Hi, can I change my booking for 2 people (8:30 PM on Dec 23) to 21:00 instead?",modify_reservation,false,false
+MSG0155,80051b10-66c1-4dca-8255-da619a3b0319,+1-555-0125,"Hi, can I get a table for 2 this Monday at 1:30 PM?",book_table,false,false
+MSG0156,9cf20859-ee6e-4e72-93f5-91dc23c8afdb,+1-555-0165,"Hi, can I book a table for 5 2027-01-01 around 18:30? Note: Birthday celebration.",book_table,false,false
+MSG0157,,+1-555-0172,Checking if you have an open table for 5 guests 12:30 PM on Jan 10.,check_availability,false,false
+MSG0158,,+1-555-0176,Looking to book for a few friends on Friday.,ambiguous_request,true,false
+MSG0159,08150147-3e00-480e-ae44-1e21d25864f2,+1-555-0118,"Hi, can I book a table for 2 2026-12-20 around 21:30? Note: High chair required.",book_table,false,false
+MSG0160,eba742d2-9c89-4374-8664-95a780773e33,+1-555-0152,"Hi, can I change my booking for 8 people (1:00 PM on Jan 11) to 14:00 instead?",modify_reservation,false,false
+MSG0161,2c55aef7-f4e9-4734-9052-1700607796a3,+1-555-0167,I need a table for 16 people this Wednesday at 7:30 PM. Birthday celebration,book_table,false,true
+MSG0162,fb756923-f910-4bb3-b105-32523990e2c9,+1-555-0138,Can we get a private dining area for 8 guests 2027-01-11 around 14:30?,book_table,false,true
+MSG0163,,+1-555-0115,Any availability for 12 people 1:30 PM on Jan 13?,check_availability,false,true
+MSG0164,,+1-555-0156,Looking to book for a few friends on Friday.,ambiguous_request,true,false
+MSG0165,e7ba26ac-ab7a-4d1c-8cfe-f6833e11bafe,+1-555-0130,"Hi, can I book a table for 10 2027-01-09 around 14:00? Note: High chair required.",book_table,false,false
+MSG0166,01539221-2331-4a28-8550-eca8ae62990c,+1-555-0112,"Hi, can I change my booking for 10 people (9:30 PM on Jan 02) to 19:00 instead?",modify_reservation,false,false
+MSG0167,c4cb294f-e86e-4e63-8f25-477da55990e7,+1-555-0136,"Hi, can I book a table for 2 this Wednesday at 11:00 AM? Note: High chair required.",book_table,false,false
+MSG0168,f64e3dfc-bfbe-4c7a-afc5-97382fb21e66,+1-555-0163,"Hi, can I get a table for 4 2026-12-20 around 18:00?",book_table,false,false
+MSG0169,,+1-555-0167,Checking if you have an open table for 10 guests 2:00 PM on Dec 28.,check_availability,false,false
+MSG0170,,+1-555-0123,"Hi, can I book a table for tomorrow evening?",ambiguous_request,true,false
+MSG0171,52d78f10-7a3a-4e96-a3ff-23d3fb4fb88a,+1-555-0123,I need a table for 12 people 2026-12-28 around 20:00. Large group above 10 guests,book_table,false,true
+MSG0172,5c0b9b10-a757-4b10-82f5-25b902ed73ce,+1-555-0173,"Hi, can I change my booking for 6 people (12:30 PM on Jan 10) to 13:00 instead?",modify_reservation,false,true
+MSG0173,ea87855e-a382-45d3-9e0e-f546b0b6dedf,+1-555-0139,"Hi, we'd like to book for 10 guests this Friday at 2:00 PM. Do you require a deposit for this booking?",book_table,false,true
+MSG0174,78883058-e9ad-4e9b-8c9a-a1e9b3b26337,+1-555-0153,"Hi, can I book a table for 10 2027-01-13 around 14:00? Note: High chair required.",book_table,false,false
+MSG0175,,+1-555-0109,"Hi, do you have a table for 10 1:00 PM on Jan 07?",check_availability,false,false
+MSG0176,,+1-555-0126,"Hi, can I book a table for tomorrow evening?",ambiguous_request,true,false
+MSG0177,ce920136-ac3a-412f-b65e-6cb58f0d5540,+1-555-0107,"Hi, can I get a table for 4 2027-01-01 around 18:00?",book_table,false,false
+MSG0178,fe7ee362-8a89-40f0-9052-91d3b34c6c73,+1-555-0144,"Hi, can I change my booking for 2 people (9:00 PM on Jan 18) to 19:00 instead?",modify_reservation,false,false
+MSG0179,61ea2f30-e42e-407a-be2b-d9875fdcabbf,+1-555-0153,"Hi, can I book a table for 8 this Friday at 12:00 PM? Note: Extra space for children.",book_table,false,false
+MSG0180,fa8dae42-ba54-4920-a099-d18087623997,+1-555-0150,"Hi, can I get a table for 4 2027-01-13 around 11:30?",book_table,false,false
+MSG0181,,+1-555-0168,Checking if you have an open table for 16 guests 6:00 PM on Dec 24.,check_availability,false,true
+MSG0182,,+1-555-0102,Looking to book for a few friends on Friday.,ambiguous_request,true,false
+MSG0183,4a0d2b73-fe54-4e4b-80ff-517323dfecd7,+1-555-0107,Can we get a private dining area for 8 guests 2027-01-07 around 19:30?,book_table,false,true
+MSG0184,8e85140d-0f9a-4b70-8670-7cd64ceda164,+1-555-0152,"Hi, can I change my booking for 3 people (9:00 PM on Jan 06) to 19:00 instead?",modify_reservation,false,false
+MSG0185,26332018-6883-4c6e-aa94-4054b2414482,+1-555-0140,"Hi, can I book a table for 4 this Friday at 9:00 PM? Note: Extra space for children.",book_table,false,false
+MSG0186,69a53b4f-8ff8-469d-8ec0-713dea2c7a51,+1-555-0159,"Hi, can I book a table for 6 2027-01-01 around 14:30? Note: Birthday celebration.",book_table,false,false
+MSG0187,,+1-555-0147,"Hi, do you have a table for 4 8:00 PM on Dec 28?",check_availability,false,false
+MSG0188,,+1-555-0171,Looking to book for a few friends on Friday.,ambiguous_request,true,false
+MSG0189,ea45ba41-6589-4da1-b45a-f934b42a2d93,+1-555-0177,"Hi, can I book a table for 4 2027-01-13 around 18:30? Note: Outdoor seating preferred.",book_table,false,false
+MSG0190,7f4d908c-e1ff-46c0-8347-f1da5c11ab6d,+1-555-0133,"Hi, can I change my booking for 8 people (9:30 PM on Jan 14) to 19:00 instead?",modify_reservation,false,false
+MSG0191,255b30e2-bdc2-474b-b8a5-6b49dd34aa18,+1-555-0172,I need a table for 11 people this Wednesday at 8:30 PM. Family gathering,book_table,false,true
+MSG0192,f186e47a-a794-4320-8cf6-e8b87fd238c3,+1-555-0131,Can we get a private dining area for 8 guests 2027-01-13 around 21:30?,book_table,false,true
+MSG0193,,+1-555-0117,Any availability for 6 people 12:00 PM on Dec 21?,check_availability,false,false
+MSG0194,,+1-555-0119,"Hey, I need a table for four soon. What times are open?",ambiguous_request,true,false
+MSG0195,465568b7-b8e1-4f56-8787-ea2104482a22,+1-555-0101,Please cancel my reservation for 10 guests 2026-12-20 around 20:00.,cancel_reservation,false,false
+MSG0196,d0b1e3eb-409e-4a80-86c5-d1d69ea9f508,+1-555-0124,"Hi, can I change my booking for 5 people (8:00 PM on Jan 14) to 21:00 instead?",modify_reservation,false,false
+MSG0197,d90dd19b-d3fb-4043-af1d-5a1a4ccb2355,+1-555-0128,"Hi, can I get a table for 2 this Tuesday at 8:30 PM?",book_table,false,false
+MSG0198,6f14b3f6-d867-488b-bff6-b824152aeaec,+1-555-0121,"Hi, can I book a table for 5 2027-01-17 around 11:00? Note: Window seat preferred.",book_table,false,false
+MSG0199,,+1-555-0134,Checking if you have an open table for 4 guests 7:00 PM on Dec 25.,check_availability,false,false
+MSG0200,,+1-555-0109,"Hi, can I book a table for tomorrow evening?",ambiguous_request,true,false
