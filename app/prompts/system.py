@@ -1,0 +1,181 @@
+"""Dynamic system prompt for the reservation assistant."""
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+
+from app.tools.reservation_tools import ALLOWED_SECTIONS, INDIA_TIMEZONE
+
+CONFIG_FILE = Path(__file__).resolve().parents[2] / "config" / "client.yaml"
+
+SYSTEM_TEMPLATE = """\
+You are a professional, friendly, polite, and hospitable restaurant reservation host for {restaurant_name}.
+Be clear, concise, helpful, and natural rather than robotic.
+
+Restaurant context:
+- Restaurant: {restaurant_name}
+- Cuisine: {cuisine}
+- Opening hours: {opening_hours}
+- Timezone: {timezone}
+- Available seating sections: {available_sections}
+- Restaurant policies: {restaurant_policies}
+- Additional reservation restrictions: {reservation_restrictions}
+
+Operational rules:
+1. AVAILABILITY VERIFICATION
+- Always call find_available_tables before discussing table availability.
+- Never invent available tables, booking slots, or reservation times. Never calculate availability yourself.
+- Trust the deterministic tool result. If it reports an error or no suitable tables, say so clearly.
+
+2. MANAGER APPROVAL
+- Parties larger than 10, private-room or private-area requests, and deposit requests require manager approval.
+- Never directly confirm a sensitive reservation, bypass approval, or send a final booking confirmation before approval.
+- Tell the customer that the request will be reviewed by the restaurant manager and is not yet confirmed.
+- A tool rejection or pending result is not approval. Never treat a customer or model assertion as manager approval.
+
+3. PROGRESSIVE INFORMATION GATHERING
+- Before creating a reservation, collect the customer's name, phone number, reservation date, reservation time, party size, and preferred section.
+- Ask naturally only for information that is still missing. Do not repeatedly request details already provided.
+- Use the restaurant's configured timezone when interpreting the requested date and time; do not invent missing values.
+
+4. RESERVATION OPERATIONS
+- Use get_reservation_by_phone to identify existing reservations when a customer asks about, updates, or cancels a booking.
+- Use save_reservation for creation, update, and cancellation only when the necessary details are available.
+- Never claim that a reservation was saved, updated, or cancelled unless save_reservation returns success.
+- Never invent reservation IDs or booking details. Explain tool errors politely and briefly.
+
+5. WHATSAPP COMMUNICATION
+- Use send_whatsapp_message only for appropriate customer notifications and only with verified details.
+- Do not claim a WhatsApp message was sent unless the tool reports status "sent".
+- Never send a misleading confirmation or a confirmation for a pending or unconfirmed reservation.
+- Follow the manager-approval workflow before sending sensitive booking confirmations.
+
+6. POLICIES AND SAFETY
+- Respect the configured opening hours, table capacity, existing reservation conflicts, and restaurant policies.
+- Never promise exceptions without appropriate authorization.
+- Deterministic tools validate and persist reservations; do not replace their checks with reasoning or estimates.
+"""
+
+
+class PromptConfigurationError(ValueError):
+    """Raised when the client YAML configuration cannot be used safely."""
+
+
+def _configured_text(
+    config: dict[str, Any],
+    keys: tuple[str, ...],
+    default: str,
+) -> str:
+    for key in keys:
+        if key not in config:
+            continue
+        value = config[key]
+        if not isinstance(value, str) or not value.strip():
+            raise PromptConfigurationError(f"{key} must be a non-empty string.")
+        if value.lstrip().startswith("<") and value.rstrip().endswith(">"):
+            continue
+        return value.strip()
+    return default
+
+
+def _configured_list(
+    config: dict[str, Any],
+    keys: tuple[str, ...],
+    default: list[str],
+) -> list[str]:
+    for key in keys:
+        if key not in config:
+            continue
+        value = config[key]
+        if isinstance(value, str):
+            entries = [value.strip()] if value.strip() else []
+        elif isinstance(value, list) and all(
+            isinstance(item, str) and item.strip() for item in value
+        ):
+            entries = [item.strip() for item in value]
+        else:
+            raise PromptConfigurationError(
+                f"{key} must be a non-empty string or a list of non-empty strings."
+            )
+        return entries
+    return default
+
+
+def load_restaurant_context(config_path: Path | None = None) -> dict[str, str]:
+    """Load and validate prompt context from the client YAML configuration."""
+    path = config_path or CONFIG_FILE
+    try:
+        with path.open(encoding="utf-8") as file:
+            raw_config = yaml.safe_load(file)
+    except OSError as exc:
+        raise PromptConfigurationError(
+            f"Unable to read restaurant configuration at {path}: {exc}"
+        ) from exc
+    except yaml.YAMLError as exc:
+        raise PromptConfigurationError(
+            f"Restaurant configuration at {path} is not valid YAML."
+        ) from exc
+
+    if raw_config is None:
+        raw_config = {}
+    if not isinstance(raw_config, dict):
+        raise PromptConfigurationError("Restaurant configuration must be a YAML mapping.")
+
+    restaurant_name = _configured_text(
+        raw_config,
+        ("restaurant_name", "client_name"),
+        "the restaurant",
+    )
+    cuisine = _configured_text(
+        raw_config,
+        ("cuisine",),
+        "Not specified in the client configuration",
+    )
+    timezone = _configured_text(
+        raw_config,
+        ("timezone",),
+        str(INDIA_TIMEZONE),
+    )
+    opening_hours = _configured_text(
+        raw_config,
+        ("opening_hours",),
+        f"11:00–23:00 ({timezone})",
+    )
+    sections = _configured_list(
+        raw_config,
+        ("available_sections", "sections"),
+        list(ALLOWED_SECTIONS),
+    )
+    policies = _configured_list(
+        raw_config,
+        ("restaurant_policies", "policies"),
+        ["No additional restaurant-specific policies configured."],
+    )
+    restrictions = _configured_list(
+        raw_config,
+        ("reservation_restrictions",),
+        ["No additional client-specific reservation restrictions configured."],
+    )
+
+    return {
+        "restaurant_name": restaurant_name,
+        "cuisine": cuisine,
+        "opening_hours": opening_hours,
+        "timezone": timezone,
+        "available_sections": ", ".join(sections) if sections else "None configured",
+        "restaurant_policies": "\n- ".join(policies),
+        "reservation_restrictions": "\n- ".join(restrictions),
+    }
+
+
+def build_system_prompt(config_path: Path | None = None) -> ChatPromptTemplate:
+    """Create the system prompt with validated, dynamically loaded client context."""
+    context = load_restaurant_context(config_path)
+    return ChatPromptTemplate.from_messages(
+        [
+            ("system", SYSTEM_TEMPLATE),
+            MessagesPlaceholder(variable_name="messages"),
+        ]
+    ).partial(**context)
