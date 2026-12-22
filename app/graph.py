@@ -6,6 +6,8 @@
 - approval: risky tools (NEEDS_APPROVAL) stop here until state["approved"] is True.
 - tools:    runs the tool and gives the result back to the agent.
 """
+from typing import Any
+
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
@@ -17,37 +19,66 @@ from app.state import AgentState
 from app.tools import NEEDS_APPROVAL, TOOLS
 
 
-def build_graph(llm=None, checkpointer=None):
+def should_continue(state: AgentState) -> str:
+    """Route to 'tools' when the latest AIMessage requests tool calls, else END."""
+    messages = state.get("messages") if isinstance(state, dict) else None
+    if not messages:
+        return END
+    last = messages[-1]
+    if isinstance(last, AIMessage) and getattr(last, "tool_calls", None):
+        return "tools"
+    return END
+
+
+def make_call_model(llm: Any | None = None):
+    """Build the agent node using the tool-bound LLM and dynamic system prompt."""
     model = get_bound_llm(llm)
     prompt = build_system_prompt()
 
-    def agent(state: AgentState):
-        reply = model.invoke(prompt.format_messages(messages=state["messages"]))
+    def call_model(state: AgentState) -> dict[str, list[AIMessage]]:
+        """Invoke the LLM with formatted system context and message history."""
+        messages = state.get("messages", [])
+        try:
+            formatted = prompt.format_messages(messages=messages)
+            reply = model.invoke(formatted)
+        except Exception:
+            reply = AIMessage(
+                content=(
+                    "I'm sorry, I ran into a temporary issue while processing your request. "
+                    "Please try again in a moment."
+                )
+            )
         return {"messages": [reply]}
 
-    def after_agent(state: AgentState):
-        last = state["messages"][-1]
-        return "approval" if isinstance(last, AIMessage) and last.tool_calls else END
+    return call_model
 
-    def approval(state: AgentState):
+
+def build_graph(llm: Any | None = None, checkpointer: Any | None = None):
+    """Compile the LangGraph reservation workflow with approval and ToolNode."""
+    call_model = make_call_model(llm)
+
+    def after_agent(state: AgentState) -> str:
+        return "approval" if should_continue(state) == "tools" else END
+
+    def approval(state: AgentState) -> dict[str, Any]:
         calls = state["messages"][-1].tool_calls
         risky = [c for c in calls if c["name"] in NEEDS_APPROVAL]
         if risky and not state.get("approved"):
             return {"pending_action": risky[0]}
         return {"pending_action": None, "approved": False}
 
-    def after_approval(state: AgentState):
+    def after_approval(state: AgentState) -> str:
         return END if state.get("pending_action") else "tools"
 
-    g = StateGraph(AgentState)
-    g.add_node("agent", agent)
-    g.add_node("approval", approval)
-    g.add_node("tools", ToolNode(TOOLS))
-    g.add_edge(START, "agent")
-    g.add_conditional_edges("agent", after_agent, ["approval", END])
-    g.add_conditional_edges("approval", after_approval, ["tools", END])
-    g.add_edge("tools", "agent")
-    return g.compile(checkpointer=checkpointer or MemorySaver())
+    workflow = StateGraph(AgentState)
+    workflow.add_node("agent", call_model)
+    workflow.add_node("approval", approval)
+    workflow.add_node("tools", ToolNode(TOOLS))
+    workflow.add_edge(START, "agent")
+    workflow.add_conditional_edges("agent", after_agent, {"approval": "approval", END: END})
+    workflow.add_conditional_edges("approval", after_approval, {"tools": "tools", END: END})
+    workflow.add_edge("tools", "agent")
+    return workflow.compile(checkpointer=checkpointer or MemorySaver())
 
 
 if __name__ == "__main__":
