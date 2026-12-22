@@ -1,325 +1,234 @@
-# Agent Architecture Design (Day 5)
+# Agent Architecture Design — Table Reservation Agent
 
 > Architecture specification for the **WhatsApp-First Table Reservation Agent** (`res-02-table-reservation-agent`), built in the **Ziro.digital 20-Day Agent Internship**.
-> **Status:** Design specification only. The state schema, tools, and LangGraph workflow described below represent the target architecture aligned with `PROBLEM.md`, `DATA_SCHEMA.md`, and `DATA_CARD.md`, and are not yet implemented in application code.
+> **Alignment:** Reflects the implemented Days 1–9 architecture across `app/state.py`, `app/graph.py`, `app/llm.py`, `app/prompts/system.py`, `app/tools/`, and `app/api.py`, as well as `PROBLEM.md` and `DATA_SCHEMA.md`.
 
 ---
 
-## A. System Overview
+## 1. System Overview
 
-### What the Agent Does
-The Table Reservation Agent is a conversational AI assistant that automates restaurant and café table booking operations over WhatsApp. It handles:
-- Checking real-time table availability against physical table inventory and existing reservations.
-- Creating new table reservations.
-- Modifying existing reservations (date, time, party size, or special requests).
-- Cancelling reservations and freeing table slots.
-- Sending WhatsApp confirmations, updates, and reminders.
-- Pausing sensitive requests for explicit restaurant manager approval.
+The **Table Reservation Agent** is a WhatsApp-first conversational AI assistant designed for restaurant and café managers and their dining guests. It automates routine table reservation workflows—checking table availability, creating bookings, updating or cancelling existing reservations, and preparing WhatsApp notifications—while enforcing deterministic data validation and human-in-the-loop (HITL) approval before sensitive actions execute.
 
-### Primary Users
-1. **Dining Guest (Customer):** Interacts with the agent via WhatsApp to check open tables, book, modify, or cancel a reservation, and receive confirmations or status updates.
-2. **Restaurant Manager:** Receives escalated approval requests when a booking triggers a sensitive rule, and approves or rejects them before the booking is finalized.
-
-### WhatsApp Interaction Flow
-A guest sends a natural-language WhatsApp message (e.g., *"Hi, can I book a table for 4 tomorrow at 7:30 PM?"*). The API/channel layer maps the guest's WhatsApp phone number (`guest_phone`) to a persistent conversation `thread_id`, invokes the LangGraph agent, and delivers the agent's reply back to the guest over WhatsApp.
-
-### Why LangGraph Is Suitable
-- **Stateful Multi-Turn Conversations:** Guests often provide incomplete details (e.g., missing date or party size); LangGraph preserves extracted slots across turns via a shared `TypedDict` state and checkpointer.
-- **Deterministic Tool Routing:** Separates LLM reasoning (`agent` node) from deterministic Python/data execution (`tools` node), ensuring the LLM never guesses availability.
-- **Native Human-in-the-Loop (HITL):** LangGraph's `interrupt()` and checkpoint resumption allow the graph to pause safely at `manager_approval`, wait hours or minutes for a human manager's decision, and resume the exact same `thread_id` without losing context.
+- **Dining Guest (Customer):** Interacts conversationally via WhatsApp (or the FastAPI `/chat` / CLI interface) to check open tables, make a booking, modify an existing booking, or cancel a reservation.
+- **Restaurant Manager:** Reviews and approves or rejects sensitive actions paused by the approval gate before execution.
 
 ---
 
-## B. Agent State Definition
+## 2. Project Objectives
 
-The shared LangGraph state (`AgentState`) tracks conversation history, extracted reservation parameters, tool outputs, and human approval status across turns.
+1. **Prevent double bookings:** All table availability and overlap checks are computed deterministically in Python against `data/tables.csv` and `data/reservations.csv`, never by the LLM.
+2. **Eliminate manual notebook overhead:** Support end-to-end creation, lookup, modification, and cancellation of reservations via structured tools.
+3. **Reduce no-shows:** Support WhatsApp confirmations and notifications through `send_whatsapp_message`.
+4. **Enforce manager approval:** Require explicit human approval before confirming large-group bookings (`> 10` guests), private-area bookings, or deposit requests, and before dispatching outbound WhatsApp messages.
+5. **Support offline and live LLM modes:** Work out of the box with `OfflineLLM` for tests/evals and seamlessly switch to a configured provider (`LLM_MODEL`) in production.
+
+---
+
+## 3. Agent Architecture
+
+The system follows a **LangGraph ReAct + Approval Gate** architecture:
+
+- **Interface Layer (`app/api.py` & `app/graph.py` CLI):** Receives user messages (`POST /chat`) and manager approval decisions (`POST /approve`), keyed by `thread_id` in LangGraph's `MemorySaver` checkpointer.
+- **Prompt & LLM Layer (`app/prompts/system.py`, `app/llm.py`):** Dynamically injects restaurant configuration from `config/client.yaml` into `SYSTEM_TEMPLATE` and binds the registered `TOOLS` to either a configured chat model (`init_chat_model`) or `OfflineLLM`.
+- **Orchestration Layer (`app/graph.py`, `app/state.py`):** Executes the `agent -> approval -> tools -> agent` loop until no further tool calls are needed or execution pauses for human approval.
+- **Deterministic Tool & Storage Layer (`app/tools/`):** Performs all CSV reads/writes, schema validation, 90-minute overlap checks, and WhatsApp Cloud API requests.
+
+---
+
+## 4. `AgentState` Design
+
+Defined in `app/state.py` using `TypedDict(total=False)` and LangGraph's `add_messages` reducer:
 
 ```python
-# Illustrative architecture snippet (not yet implemented)
-from typing import Annotated, Any, Literal, Optional, TypedDict
-from langchain_core.messages import BaseMessage
-from langgraph.graph.message import add_messages
-
-
-class AgentState(TypedDict):
+class AgentState(TypedDict, total=False):
     messages: Annotated[list[BaseMessage], add_messages]
-    guest_phone: str
-    intent: Optional[
-        Literal[
-            "create_reservation",
-            "modify_reservation",
-            "cancel_reservation",
-            "check_availability",
-            "general_query",
-        ]
-    ]
-    party_size: Optional[int]
-    reservation_date: Optional[str]
-    reservation_time: Optional[str]
-    section: Optional[Literal["indoor", "outdoor", "AC", "family"]]
-    special_requests: Optional[str]
-    reservation_id: Optional[str]
-    available_tables: list[dict[str, Any]]
-    requires_manager_approval: bool
-    approval_reason: Optional[str]
-    manager_approval_status: Optional[Literal["pending", "approved", "rejected"]]
-    tool_result: Optional[dict[str, Any]]
-    final_response: Optional[str]
+    guest_phone: str | None
+    guest_name: str | None
+    party_size: int | None
+    requires_approval: bool
+    pending_action: dict[str, Any] | None
+    approved: bool
 ```
-
-### State Field Descriptions
 
 | Field | Type | Purpose |
 |---|---|---|
-| `messages` | `list[BaseMessage]` | Full multi-turn conversation history (`HumanMessage`, `AIMessage`, `ToolMessage`). |
-| `guest_phone` | `str` | Guest's WhatsApp phone number used to identify bookings and send replies. |
-| `intent` | `Optional[str]` | Classified user goal: `create_reservation`, `modify_reservation`, `cancel_reservation`, `check_availability`, or `general_query`. |
-| `party_size` | `Optional[int]` | Number of guests for the reservation (`>= 1`). |
-| `reservation_date` | `Optional[str]` | Requested booking date (e.g., `YYYY-MM-DD` in `Asia/Kolkata`). |
-| `reservation_time` | `Optional[str]` | Requested booking time (e.g., `HH:MM` within operating hours). |
-| `section` | `Optional[str]` | Preferred seating section: `indoor`, `outdoor`, `AC`, or `family`. |
-| `special_requests` | `Optional[str]` | Notes such as private area, deposit inquiry, high chair, birthday, or dietary needs. |
-| `reservation_id` | `Optional[str]` | UUID of an existing reservation when modifying, cancelling, or approving. |
-| `available_tables` | `list[dict]` | Candidate tables returned by `find_available_tables` (`table_id`, `capacity`, `section`). |
-| `requires_manager_approval` | `bool` | Flag set to `True` when any mandatory manager approval rule is triggered. |
-| `approval_reason` | `Optional[str]` | Human-readable explanation of why manager approval is required. |
-| `manager_approval_status` | `Optional[str]` | Current HITL decision state: `pending`, `approved`, or `rejected`. |
-| `tool_result` | `Optional[dict]` | Structured payload returned by the most recently executed tool. |
-| `final_response` | `Optional[str]` | Final message prepared by the agent for delivery to the guest. |
+| `messages` | `Annotated[list[BaseMessage], add_messages]` | Appends `HumanMessage`, `AIMessage`, and `ToolMessage` objects without overwriting prior history. |
+| `guest_phone` | `str \| None` | Optional guest WhatsApp phone number context for the conversation. |
+| `guest_name` | `str \| None` | Optional guest name context. |
+| `party_size` | `int \| None` | Optional requested party size context. |
+| `requires_approval` | `bool` | Optional flag indicating whether manager approval is needed. |
+| `pending_action` | `dict[str, Any] \| None` | Holds the intercepted risky tool call (`name`, `args`, `id`) while awaiting human approval. |
+| `approved` | `bool` | Set to `True` by a manager/human decision to allow the pending tool call to proceed. |
 
 ---
 
-## C. Tools and Responsibilities
+## 5. Core Tools and Responsibilities
 
-> **Architecture Note:** All four tools below are planned interfaces aligned with `DATA_SCHEMA.md` (`data/tables.csv` and `data/reservations.csv`). They are not implemented yet.
+Registered in `app/tools/__init__.py` (`TOOLS`):
 
-### 1. `find_available_tables`
-- **Purpose:** Deterministically check which physical tables are open for a requested date, time, party size, and optional section.
-- **Critical Rule:** The LLM must **never** calculate availability or decide which time slots are free. All capacity, operating-hour, and overlap checks must be executed by Python/data logic.
-- **Input Parameters:**
-  - `reservation_date: str` (`YYYY-MM-DD`)
-  - `reservation_time: str` (`HH:MM`, `Asia/Kolkata`)
-  - `party_size: int` (`>= 1`)
-  - `section: Optional[str]` (`indoor`, `outdoor`, `AC`, `family`)
-- **Output:**
-  - `{"available": bool, "tables": [{"table_id": str, "capacity": int, "section": str}], "reason": Optional[str]}`
-- **Responsibilities:**
-  - Validate requested time against restaurant operating hours (`11:00–23:00` `Asia/Kolkata`, last booking `21:30` per `DATA_SCHEMA.md`).
-  - Filter `tables` where `is_active == true`, `capacity >= party_size`, and `section` matches (if specified).
-  - Cross-reference `reservations` to exclude any `table_id` with a `confirmed` reservation overlapping the 90-minute slot window.
-- **When Invoked:** During `check_availability`, `create_reservation`, or `modify_reservation` once `party_size`, `reservation_date`, and `reservation_time` are known.
-- **Validation & Error Handling:** Reject past dates/times, non-positive `party_size`, invalid `section` values, or out-of-hours times with a clear structured `reason` so the agent can ask the guest for an alternative.
+1. **`find_available_tables(party_size, reservation_date, reservation_time, section=None)`** (`app/tools/reservation_tools.py`)
+   - Validates `party_size` (positive `int`), `YYYY-MM-DD` date, `HH:MM` time within `11:00–23:00` (`Asia/Kolkata`), and optional `section` (`indoor`, `outdoor`, `AC`, `family`).
+   - Filters `data/tables.csv` for `is_active == true` and `capacity >= party_size`, excluding tables with overlapping `confirmed` reservations in `data/reservations.csv` (90-minute slot duration).
+2. **`get_reservation_by_phone(phone_number)`** (`app/tools/reservation_tools.py`)
+   - Normalizes `phone_number` (7–15 digits) and returns all matching reservations from `data/reservations.csv` sorted chronologically, enriched with seating `section` from `data/tables.csv`.
+3. **`save_reservation(action, guest_phone, guest_name=None, party_size=None, booking_time=None, table_id=None, reservation_id=None, special_requests=None)`** (`app/tools/save_reservation.py`)
+   - Handles `create`, `update`, and `cancel` operations with file locking (`_exclusive_reservation_lock`) and atomic CSV writes.
+   - Re-validates active table status, integer capacity (`party_size <= capacity`), operating hours, and 90-minute slot overlaps.
+   - Enforces manager approval via `_requires_approval(party_size, special_requests)` and `trusted_manager_approval(approved_by)`. Without trusted manager approval, sensitive bookings (`party_size > 10`, `private`, `deposit`, `advance payment`, `prepayment`) are rejected (`status: "rejected"`, `success: False`).
+4. **`send_whatsapp_message(to_phone, message_body)`** (`app/tools/send_whatsapp_message.py`)
+   - Validates recipient phone number and non-empty message body (<= 4096 chars).
+   - Sends a WhatsApp text message via Meta's Graph API (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_VERSION`) and returns `{"status": "sent" | "error", "recipient": ..., "message": ...}`.
+   - Marked in `NEEDS_APPROVAL` so it always pauses at the graph's `approval` node until `approved == True`.
 
-### 2. `save_reservation`
-- **Purpose:** Create a new reservation, update an existing reservation, cancel a reservation, or persist an approved reservation.
-- **Critical Rule:** **Never** save a reservation that requires manager approval as `confirmed` until `manager_approval_status == "approved"`.
-- **Input Parameters:**
-  - `action: Literal["create", "update", "cancel"]`
-  - `reservation_id: Optional[str]` (required for `update` and `cancel`)
-  - `guest_name: Optional[str]`
-  - `guest_phone: str`
-  - `party_size: Optional[int]`
-  - `booking_time: Optional[str]` (ISO 8601 with `+05:30`)
-  - `table_id: Optional[str]`
-  - `special_requests: Optional[str]`
-  - `approval_required: bool`
-  - `approved_by: Optional[str]`
-- **Output:**
-  - `{"success": bool, "reservation_id": str, "status": str, "table_id": Optional[str], "error": Optional[str]}`
-- **Responsibilities:**
-  - On `create`: Re-verify table availability and capacity, assign a UUID v4 `reservation_id`, and persist as `confirmed` (only if `approval_required == False` or `approved_by` is present).
-  - On `update`: Re-verify availability for the updated `booking_time`/`party_size` and update `updated_at`.
-  - On `cancel`: Set `status = "cancelled"` and refresh `updated_at`, freeing the table slot.
-- **When Invoked:** Only after availability is confirmed (for `create`/`update`), target booking is identified (for `update`/`cancel`), and any required manager approval has been granted.
-- **Validation & Error Handling:** Prevent double-booking race conditions by re-checking overlaps at write time; reject invalid foreign keys (`table_id`), capacity mismatches, or missing `reservation_id` on `update`/`cancel`.
-
-### 3. `get_reservation_by_phone`
-- **Purpose:** Look up existing reservations associated with a guest's WhatsApp phone number.
-- **Input Parameters:**
-  - `guest_phone: str`
-  - `include_cancelled: bool = False`
-- **Output:**
-  - `{"found": bool, "reservations": [{"reservation_id": str, "guest_name": str, "party_size": int, "booking_time": str, "table_id": str, "status": str, "special_requests": str}]}`
-- **Responsibilities:**
-  - Query `reservations` matching `guest_phone`.
-  - Return active (`confirmed` / `pending_approval`) bookings so the agent can confirm which reservation the guest wants to modify or cancel.
-- **When Invoked:** At the start of `modify_reservation`, `cancel_reservation`, or when a guest asks *"What is my booking status?"*.
-- **Validation & Error Handling:** Validate phone format; if multiple bookings exist for the same phone number, return all matches so the agent asks the guest to clarify which date/time they mean before calling `save_reservation`.
-
-### 4. `send_whatsapp_message`
-- **Purpose:** Deliver formatted outbound WhatsApp messages to the guest.
-- **Input Parameters:**
-  - `guest_phone: str`
-  - `message_type: Literal["confirmation", "modification", "cancellation", "reminder", "availability", "approval_update"]`
-  - `body: str`
-  - `reservation_id: Optional[str]`
-- **Output:**
-  - `{"sent": bool, "message_id": Optional[str], "error": Optional[str]}`
-- **Responsibilities:**
-  - Send booking confirmations (only after `save_reservation` succeeds with `confirmed`), modification/cancellation notices, scheduled reminders, availability summaries, or manager approval decisions.
-- **When Invoked:** After a reservation state change is persisted or when notifying a guest of a manager's approval/rejection decision.
-- **Validation & Error Handling:** Never send a `confirmation` message if `save_reservation` failed or if the booking is still `pending_approval`. Validate `guest_phone` and non-empty `body`.
+*(Note: Starter demo tools `lookup_record` and `send_message` from `app/tools/example_tool.py` remain in `TOOLS` for backward compatibility with existing tests and evaluations.)*
 
 ---
 
-## D. Graph Architecture and Nodes
+## 6. LangGraph Workflow
 
-The agent uses a **LangGraph ReAct** loop augmented with a deterministic Human-in-the-Loop approval node:
+Implemented in `app/graph.py` via `build_graph(llm=None, checkpointer=None)`:
 
-1. **`agent` (LLM Reasoning Node)**
-   - Reads `messages` and current `AgentState`.
-   - Understands guest intent (`create_reservation`, `modify_reservation`, `cancel_reservation`, `check_availability`, `general_query`).
-   - Extracts entities (`party_size`, `reservation_date`, `reservation_time`, `section`, `special_requests`).
-   - Asks clarifying questions when required details are missing (instead of guessing).
-   - Evaluates whether a sensitive condition applies (`requires_manager_approval` and `approval_reason`).
-   - Emits tool calls when data lookup or persistence is needed, or composes `final_response` when ready to reply.
+1. **`START` -> `agent`:** Entry point routes every incoming user turn to `call_model(state)`.
+2. **`agent` (`make_call_model`):** Formats `state["messages"]` using `build_system_prompt()` (loaded from `config/client.yaml`) and invokes `get_bound_llm(llm)`. Catches unexpected model errors and returns a safe fallback `AIMessage`.
+3. **`approval` (`approval` node):** Inspects `tool_calls` on the latest `AIMessage`. If any tool name is in `NEEDS_APPROVAL` (`{"send_message", "send_whatsapp_message"}`) and `state.get("approved")` is not `True`, sets `pending_action = risky[0]` and pauses. Otherwise clears `pending_action: None, approved: False`.
+4. **`tools` (`ToolNode(TOOLS)`):** Executes the requested tool(s) and appends `ToolMessage` results to `state["messages"]`.
+5. **`tools` -> `agent`:** Returns tool outputs to the LLM for reasoning and final response generation.
 
-2. **`tools` (Tool Execution Node)**
-   - Executes the tool(s) requested by `agent` (`find_available_tables`, `get_reservation_by_phone`, `save_reservation`, `send_whatsapp_message`).
-   - Updates `available_tables` and `tool_result` in `AgentState`, appends `ToolMessage` results, and returns control to `agent`.
-
-3. **`manager_approval` (Human-in-the-Loop Gateway)**
-   - Intercepts sensitive reservation writes before `save_reservation` executes.
-   - Sets `manager_approval_status = "pending"` and calls LangGraph `interrupt()` with a structured summary (`guest_phone`, `party_size`, `reservation_date`, `reservation_time`, `special_requests`, `approval_reason`).
-   - Pauses graph execution until the restaurant manager submits an `approved` or `rejected` decision.
-
-4. **`END` (Terminal Node)**
-   - Concludes the current graph turn once `agent` has produced `final_response` and no further tool calls or approvals are pending.
-
----
-
-## E. Conditional Routing Logic
-
-### Routing Rules
-- **`agent` -> `tools`:** When `agent` emits a tool call that does **not** require manager approval (e.g., `find_available_tables`, `get_reservation_by_phone`, or a standard `save_reservation` / `send_whatsapp_message`).
-- **`agent` -> `manager_approval`:** When `agent` requests `save_reservation` (create or modify) and `requires_manager_approval` is `True` (and `manager_approval_status != "approved"`).
-- **`agent` -> `END`:** When `agent` has no tool calls and is ready to send `final_response` to the guest.
-- **`tools` -> `agent`:** Always return to `agent` after tool execution so the LLM can interpret `tool_result` and decide the next step.
-- **`manager_approval` -> `tools`:** When the manager approves (`manager_approval_status == "approved"`), allowing `save_reservation` to execute.
-- **`manager_approval` -> `agent`:** When the manager rejects (`manager_approval_status == "rejected"`), so `agent` can inform the guest politely without saving a confirmed booking.
-
-### Routing Pseudocode
-
-```python
-# Illustrative routing logic (not yet implemented)
-def route_from_agent(state: AgentState) -> str:
-    last_message = state["messages"][-1]
-    tool_calls = getattr(last_message, "tool_calls", [])
-
-    if not tool_calls:
-        return "END"
-
-    for call in tool_calls:
-        if call["name"] == "save_reservation" and state.get("requires_manager_approval"):
-            if state.get("manager_approval_status") != "approved":
-                return "manager_approval"
-
-    return "tools"
-
-
-def route_after_approval(state: AgentState) -> str:
-    if state.get("manager_approval_status") == "approved":
-        return "tools"
-    return "agent"
-```
-
----
-
-## F. Human-in-the-Loop (HITL) Approval
-
-### Mandatory Approval Conditions
-Manager approval is **strictly required** before confirming any reservation that involves:
-1. **Group reservations with more than 10 guests** (`party_size > 10`).
-2. **Private-room or private-area booking requests** (detected in `special_requests` or guest message).
-3. **Any reservation requiring a deposit** (deposit policy or advance payment request).
-
-### How the Approval Workflow Operates
-1. **Setting the Flag and Reason:** When any of the three conditions is detected, `requires_manager_approval` is set to `True` and `approval_reason` records the exact trigger (e.g., `"Party size 12 exceeds 10-guest auto-approval limit"`).
-2. **Entering Pending State & Pausing with `interrupt()`:** Before `save_reservation` runs, routing sends execution to `manager_approval`. The node sets `manager_approval_status = "pending"` and invokes LangGraph `interrupt(...)`, persisting the full state in the checkpointer.
-3. **Communicating Pending Status to the Guest:** While awaiting review, the guest is informed that their request has been forwarded to the restaurant manager for approval and is **not yet confirmed**.
-4. **Manager Decision & Checkpoint Resumption:** Using the same `thread_id`, the manager's interface (e.g., `POST /approve` or dashboard action) resumes the graph with `manager_approval_status = "approved"` or `"rejected"`.
-5. **Why `save_reservation` Must Not Run Before Approval:** Executing `save_reservation` prior to `manager_approval` would risk locking a table or marking a sensitive booking as `confirmed` without authorization.
-6. **Handling Rejection:** If `manager_approval_status == "rejected"`, the graph routes back to `agent` (skipping `save_reservation` for confirmation). Rejected requests are **never** saved as `confirmed`; if a `pending_approval` record exists in storage, it transitions to `cancelled` per `DATA_SCHEMA.md`, and `agent` notifies the guest with alternative options.
-
----
-
-## G. Complete Graph Lifecycle
-
-### 1. New Reservation
-- **Normal Path:** Guest sends booking request -> `agent` checks if date, time, and `party_size` are present (asks if missing) -> `agent` calls `find_available_tables` -> `tools` returns open tables -> `agent` checks approval triggers (`False`) -> `agent` calls `save_reservation` -> `tools` saves `confirmed` booking -> `agent` calls `send_whatsapp_message` -> `agent` replies -> `END`.
-- **Exception Path:** No tables available for requested slot -> `find_available_tables` returns `available: false` -> `agent` suggests alternative times or sections -> `END`.
-
-### 2. Existing Reservation Modification
-- **Normal Path:** Guest asks to change time/date/party size -> `agent` calls `get_reservation_by_phone` -> `tools` returns matching booking -> `agent` calls `find_available_tables` for the new slot -> `tools` confirms availability -> if no approval trigger, `save_reservation` (`action="update"`) persists change -> `send_whatsapp_message` sends update -> `END`.
-- **Exception Path:** Multiple bookings found -> `agent` asks guest to clarify which booking to modify; or modified `party_size > 10` -> routes through `manager_approval` before `save_reservation`.
-
-### 3. Reservation Cancellation
-- **Normal Path:** Guest asks to cancel -> `agent` calls `get_reservation_by_phone` -> `tools` returns booking -> `agent` verifies target booking and calls `save_reservation` (`action="cancel"`) -> `tools` sets `status="cancelled"` -> `send_whatsapp_message` confirms cancellation -> `END`.
-- **Exception Path:** No active reservation found for `guest_phone` -> `agent` informs guest and asks if they booked under a different phone number -> `END`.
-
-### 4. Availability Enquiry
-- **Normal Path:** Guest asks *"Do you have a table for 4 at 8 PM?"* -> `agent` calls `find_available_tables` -> `tools` returns matching tables -> `agent` summarizes available options and asks if the guest would like to book -> `END`.
-- **Exception Path:** Guest omits `party_size` or time -> `agent` asks clarifying question directly (`agent` -> `END`) without calling `find_available_tables`.
-
-### 5. Manager Approval Workflow
-- **Normal Path (Approved):** Guest requests table for 12 (or private area, or deposit) -> `agent` checks availability via `find_available_tables` -> `agent` sets `requires_manager_approval = True` and attempts `save_reservation` -> router intercepts and sends to `manager_approval` -> `interrupt()` pauses with `manager_approval_status = "pending"` -> manager approves -> resumes to `tools` (`save_reservation` with `approved_by`) -> `agent` sends WhatsApp confirmation via `send_whatsapp_message` -> `END`.
-- **Exception Path (Rejected):** Manager rejects -> `manager_approval_status = "rejected"` -> routes back to `agent` -> `agent` informs guest via `send_whatsapp_message` / reply that the request could not be approved and offers alternatives -> `END`.
-
----
-
-## H. Mermaid Architecture Diagram
+### LangGraph Architecture Diagram
 
 ```mermaid
-graph TD
-    User(["Guest WhatsApp Message"]) --> Agent["Agent Node (LLM Reasoning)"]
-    Agent --> Route{"Routing Decision"}
+flowchart TD
+    START(["START"]) --> A["Agent Node (call_model + System Prompt + Bound LLM)"]
+    A --> B{"should_continue / after_agent: Tool call required?"}
+    B -->|"No (Final Response)"| END(["END"])
+    B -->|"Yes (AIMessage.tool_calls)"| C{"Approval Node: Tool in NEEDS_APPROVAL and not approved?"}
+    C -->|"No (Safe or Already Approved)"| T["Tools Node: ToolNode(TOOLS)"]
+    C -->|"Yes (Set pending_action)"| H["Pause for Manager Approval (Checkpointer)"]
+    H -->|"Approved (approved=True)"| T
+    H -->|"Rejected (Clear pending_action)"| R["Return Rejection Response"]
+    T -->|"ToolMessage appended to AgentState"| A
+    R --> END
 
-    Route -->|"Direct Response / Clarify"| End(["END"])
-    Route -->|"Read-Only or Standard Tool"| Tools["Tools Node"]
-    Route -->|"save_reservation"| ApprovalCheck{"Approval Required?"}
-
-    ApprovalCheck -->|"No"| Tools
-    ApprovalCheck -->|"Yes (>10 guests, Private Area, Deposit)"| Manager["Manager Approval Node (interrupt / pending)"]
-
-    Manager -->|"Approved"| Tools
-    Manager -->|"Rejected"| Agent
-
-    subgraph ToolSet["Planned Tools"]
+    subgraph ReservationTools["Registered Tools"]
         T1["find_available_tables"]
         T2["get_reservation_by_phone"]
         T3["save_reservation"]
         T4["send_whatsapp_message"]
     end
 
-    Tools -.-> ToolSet
-    Tools -->|"ToolMessage + tool_result"| Agent
+    T -.-> ReservationTools
 ```
 
 ---
 
-## I. Safety and Business Rules
+## 7. Conditional Routing
 
-The following rules are non-negotiable across all agent and tool layers:
-1. **Never double-book a table:** Always enforce 90-minute slot overlap checks on `confirmed` reservations before saving.
-2. **Never invent availability:** Only report tables and slots returned by `find_available_tables`.
-3. **Never automatically approve sensitive reservations:** Groups `> 10`, private-area bookings, and deposit requests must pause at `manager_approval`.
-4. **Never save a pending or rejected reservation as confirmed:** Only `approved` or non-approval-required bookings may be persisted as `confirmed`.
-5. **Never modify or cancel a reservation without identifying the correct booking:** Always resolve `reservation_id` via `get_reservation_by_phone` (and clarify if multiple exist).
-6. **Never send a false booking confirmation:** `send_whatsapp_message` (`confirmation`) may only run after `save_reservation` returns `success: true` and `status: "confirmed"`.
-7. **Always validate opening hours and table capacity:** Enforce `11:00–23:00` (`Asia/Kolkata`), `is_active == true`, and `party_size <= capacity`.
-8. **Use Python/data logic for availability calculations, not the LLM:** Keep all scheduling math deterministic.
-9. **Maintain clear separation between reasoning and tool execution:** The LLM decides *when* to call tools and *how* to respond; Python tools own all data reads, writes, and validations.
+`app/graph.py` implements two deterministic routing functions:
+
+1. **`should_continue(state: AgentState) -> str` & `after_agent(state: AgentState) -> str`:**
+   - Safely checks that `state` contains non-empty `messages` and that the last message is an `AIMessage` with non-empty `tool_calls`.
+   - `should_continue` returns `"tools"` when tool calls are present, or `END` otherwise.
+   - `after_agent` routes `"tools"` results to `"approval"` so every tool call passes through the approval check before execution.
+2. **`after_approval(state: AgentState) -> str`:**
+   - Routes to `END` if `state.get("pending_action")` is set (pausing execution for human review), or `"tools"` when cleared/approved.
 
 ---
 
-## J. Future Implementation Roadmap
+## 8. Human-in-the-Loop (HITL) Approval
 
-Planned implementation sequence for upcoming internship days (not implemented today):
+### Sensitive Conditions Requiring Manager Approval
+1. **Group bookings above 10 guests** (`party_size > 10`).
+2. **Private-area or private-room bookings** (`"private"` in `special_requests`).
+3. **Deposit / advance payment requests** (`"deposit"`, `"advance payment"`, or `"prepayment"` in `special_requests`).
+4. **Outbound WhatsApp notifications** (`send_whatsapp_message` in `NEEDS_APPROVAL`).
 
-1. **Define LangGraph state:** Implement `AgentState` in `app/state.py`.
-2. **Implement Python tools:** Build `find_available_tables`, `save_reservation`, `get_reservation_by_phone`, and `send_whatsapp_message` in `app/tools/` backed by `data/tables.csv` and `data/reservations.csv`.
-3. **Implement agent node:** Configure system prompts (`app/prompts/system.md`) and LLM tool binding in `app/graph.py`.
-4. **Implement conditional routing:** Add `route_from_agent` and `route_after_approval` edges in `app/graph.py`.
-5. **Implement manager approval interrupts:** Add `manager_approval` with LangGraph `interrupt()` and checkpoint resumption.
-6. **Connect WhatsApp messaging:** Wire `app/api.py` endpoints (`/chat`, `/approve`) and WhatsApp channel integration.
-7. **Test end-to-end workflows:** Add unit, graph, and evaluation tests covering booking, modification, cancellation, and HITL approval scenarios.
+### Escalation & Execution Workflow
+1. **Customer requests a reservation:** Guest sends booking details over WhatsApp/API.
+2. **Agent gathers required details:** `agent` collects name, phone, date, time, party size, section, and special requests, and checks `find_available_tables`.
+3. **Agent/Tool identifies approval requirement:**
+   - For outbound WhatsApp messages (`send_whatsapp_message`), the `approval` node detects the tool in `NEEDS_APPROVAL`.
+   - For sensitive bookings (`> 10` guests, private area, deposit), `save_reservation` checks `_requires_approval(party_size, special_requests)`.
+4. **Action held before execution:**
+   - At the `approval` node, if `not state.get("approved")`, `pending_action` is populated with the tool call and `after_approval` routes to `END`, holding execution in the `MemorySaver` checkpoint.
+   - In `save_reservation`, if `trusted_manager_approval` is not active, the tool refuses to confirm (`status: "rejected"`, `success: False`), preventing unapproved sensitive bookings from being written as `confirmed`.
+5. **Manager review:** The API (`POST /approve`) or CLI prompts the manager with `pending_action`.
+6. **Manager approves or rejects:**
+   - **Approved:** `graph.update_state(config, {"approved": True}, as_node="agent")` followed by `graph.invoke(None, config)` resumes from the checkpoint; `approval` resets `approved` to `False` and `pending_action` to `None`, and routes to `tools`.
+   - **Rejected:** `graph.update_state(config, {"pending_action": None})` clears `pending_action` and returns a cancellation/rejection response (`"Okay, I won't do that."` in `app/api.py`) without executing the protected tool.
+7. **State consistency:** A sensitive booking is never reported as `confirmed` unless approval is granted and `save_reservation` returns `success: True`.
+
+---
+
+## 9. Reservation Creation Workflow
+
+1. Guest asks to book a table.
+2. `agent` collects any missing fields (`guest_name`, `guest_phone`, `reservation_date`, `reservation_time`, `party_size`).
+3. `agent` calls `find_available_tables` -> `approval` -> `tools` -> `agent`.
+4. If tables are available and no approval trigger applies, `agent` calls `save_reservation(action="create", ...)` -> `approval` -> `tools` -> `agent`.
+5. Once `save_reservation` succeeds (`status == "confirmed"`), `agent` may call `send_whatsapp_message`, which pauses at `approval` (`pending_action`) until approved.
+
+---
+
+## 10. Reservation Update and Cancellation
+
+1. Guest asks to modify or cancel an existing booking.
+2. `agent` calls `get_reservation_by_phone(phone_number)` to locate the exact `reservation_id`.
+3. For updates (`action="update"`), `agent` verifies availability for the new slot via `find_available_tables`, then calls `save_reservation` with `reservation_id` and updated fields.
+4. For cancellations (`action="cancel"`), `agent` calls `save_reservation(action="cancel", reservation_id=..., guest_phone=...)`, which marks `status = "cancelled"` and frees the slot.
+
+---
+
+## 11. WhatsApp Message Handling
+
+- Inbound messages arrive at `POST /chat` (`app/api.py`) with `thread_id` and `message`, invoking `graph.invoke(...)`.
+- Outbound messages use `send_whatsapp_message(to_phone, message_body)`, which validates phone digits, checks environment variables (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_VERSION`), and is always gated by `NEEDS_APPROVAL` at the `approval` node before any network request is sent.
+
+---
+
+## 12. Error Handling and Recovery
+
+- **LLM errors (`app/graph.py`):** `call_model` catches unexpected `model.invoke` exceptions and returns a polite fallback `AIMessage` instead of crashing the graph.
+- **Configuration errors (`app/llm.py`, `app/prompts/system.py`):** Invalid `LLM_MODEL` strings, missing API keys, or malformed `config/client.yaml` raise `LLMConfigurationError` or `PromptConfigurationError` at startup.
+- **Data & validation errors (`app/tools/`):** CSV loaders validate headers, UUIDs, integer capacities, phone numbers, ISO 8601 timestamps, and slot overlaps; `save_reservation` returns structured `{"success": False, "status": "rejected" | "error", "message": ...}` payloads so the LLM can explain issues clearly to the guest.
+
+---
+
+## 13. Data Flow
+
+```text
+Guest Message -> app/api.py (/chat, thread_id)
+  -> AgentState.messages (add_messages)
+  -> agent (build_system_prompt + get_bound_llm)
+  -> after_agent / should_continue
+  -> approval (checks NEEDS_APPROVAL & state["approved"])
+  -> tools (ToolNode executes against data/tables.csv, data/reservations.csv, or WhatsApp API)
+  -> ToolMessage appended to AgentState.messages
+  -> agent (formats final reply) -> END
+```
+
+---
+
+## 14. Security and Safety
+
+- **No secrets in code or Git:** `.env`, `*.env`, and `.env.*` are excluded in `.gitignore`; credentials are read only via environment variables.
+- **Deterministic availability:** The LLM cannot invent table availability or override 90-minute conflict checks.
+- **Approval enforcement:** `NEEDS_APPROVAL` pauses outbound WhatsApp messages in `app/graph.py`, and `save_reservation` requires `trusted_manager_approval` for `> 10` guests, private areas, and deposit requests.
+- **Synthetic data only:** `data/tables.csv`, `data/reservations.csv`, and `data/customer_messages.csv` contain 100% synthetic records.
+
+---
+
+## 15. Testing Strategy
+
+Automated tests in `tests/` run completely offline without real LLM or WhatsApp API calls:
+- `tests/test_state.py`: `AgentState` message types, `add_messages` reducer, history preservation.
+- `tests/test_graph.py`: `call_model`, error handling, `should_continue` routing, `ToolNode` tool registration, single/multi-turn tool cycles (`ScriptedLLM`), `OfflineLLM` backward compatibility, and approval safety gates.
+- `tests/test_data_storage_audit.py`: CSV schema, integer capacity parsing, invalid foreign-key/status rejection, cancelled slot non-blocking, and 90-minute overlap checks.
+- `tests/test_reservation_tools.py`, `tests/test_save_reservation.py`, `tests/test_send_whatsapp_message.py`, `tests/test_llm.py`, `tests/test_system_prompt.py`, `tests/test_api.py`, `tests/test_tools.py`: Unit and API integration coverage.
+
+---
+
+## 16. Future Improvements
+
+- **Graph-level `save_reservation` approval escalation:** Surface a dedicated `pending_approval` workflow in `app/api.py` that binds `trusted_manager_approval` upon `POST /approve` for sensitive bookings (`> 10` guests, private area, deposits).
+- **Persistent checkpointer & database:** Replace in-memory `MemorySaver` and CSV storage with a persistent database (e.g., PostgreSQL / Supabase) for production concurrency.
+- **Webhook integration:** Connect live WhatsApp Cloud API webhooks directly to `/chat` and manager notification channels.
