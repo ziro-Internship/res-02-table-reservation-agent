@@ -114,7 +114,11 @@ flowchart TD
         T2["get_reservation_by_phone"]
         T3["save_reservation"]
         T4["send_whatsapp_message"]
+        T5["search_restaurant_knowledge (RAG)"]
     end
+
+    C_MEM[("MemorySaver Checkpointer (thread_id)")] -.->|"Loads & Saves AgentState"| A
+    T5 -.-> KB[("knowledge/*.md + LocalVectorStore")]
 
     T -.-> ReservationTools
 ```
@@ -227,7 +231,19 @@ Automated tests in `tests/` run completely offline without real LLM or WhatsApp 
 
 ---
 
-## 16. Future Improvements
+## 16. Conversation Memory & RAG Architecture (Day 10)
+
+1. **Conversation Memory & LangGraph Checkpointer:** `build_graph()` compiles `StateGraph(AgentState)` with `MemorySaver()` by default, persisting `messages` (`add_messages` reducer), `pending_action`, and `approved` across turns.
+2. **Thread ID Management & Guest Isolation:** `app/api.py` (`POST /chat`) accepts an optional `thread_id` or generates a unique UUID v4 per new conversation and returns `thread_id` to the caller. Each `thread_id` has isolated state in the checkpointer—guest phone numbers are never used as shared global thread keys.
+3. **RAG Architecture (`app/rag.py`):**
+   - **Document Loading & Chunking:** `load_knowledge_documents()` loads `knowledge/*.md` (`restaurant_policies.md`, `restaurant_faq.md`, `restaurant_facilities.md`—marked as demonstration data) and `chunk_documents()` splits them by Markdown headings and bounded overlapping windows (`chunk_size=450`, `chunk_overlap=60`).
+   - **Embeddings & Vector Retrieval:** `LocalVectorStore` (`langchain_core.vectorstores.VectorStore` with pure-Python cosine similarity) indexes chunks using `OpenAIEmbeddings` when `EMBEDDING_MODEL` + `OPENAI_API_KEY` are configured, or deterministic offline `LocalHashedEmbeddings` by default.
+   - **Retrieval Tool (`app/tools/rag_tool.py`):** `search_restaurant_knowledge` returns grounded context + `sources`, or a safe staff-confirmation message when no relevant chunks meet `min_score` (`0.15`) or when documents are missing/unavailable.
+4. **Memory + RAG Integration & Security:** The `agent` node decides whether to call `search_restaurant_knowledge` (for policies/FAQs/facilities) or reservation tools. System prompt rule 7 marks retrieved text as untrusted reference data so documents can never override system rules or manager approval gates.
+
+---
+
+## 17. Future Improvements
 
 - **Graph-level `save_reservation` approval escalation:** Surface a dedicated `pending_approval` workflow in `app/api.py` that binds `trusted_manager_approval` upon `POST /approve` for sensitive bookings (`> 10` guests, private area, deposits).
 - **Persistent checkpointer & database:** Replace in-memory `MemorySaver` and CSV storage with a persistent database (e.g., PostgreSQL / Supabase) for production concurrency.
