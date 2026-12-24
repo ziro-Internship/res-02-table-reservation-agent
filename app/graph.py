@@ -1,22 +1,27 @@
 """The agent graph (Days 5, 9-11).
 
-    START -> agent -> (tool call?) -> approval -> tools -> agent -> ... -> END
+    START -> agent -> approval_check -> (human_approval | tools | agent | END)
 
-- agent:    the LLM reads the chat and either answers or asks for a tool.
-- approval: risky tools (NEEDS_APPROVAL) stop here until state["approved"] is True.
-- tools:    runs the tool and gives the result back to the agent.
+- agent:          the LLM reads the chat and either answers or asks for a tool.
+- approval_check: runs deterministic input guardrails and checks HITL rules.
+- human_approval: pauses via LangGraph interrupt() for manager decision on sensitive bookings.
+- tools:          runs validated tools and gives results back to the agent.
 """
+import json
 from typing import Any
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
+from langgraph.types import interrupt
 
+from app.guardrails import evaluate_approval_requirement, validate_tool_call
 from app.llm import get_bound_llm
 from app.prompts import build_system_prompt
 from app.state import AgentState
 from app.tools import NEEDS_APPROVAL, TOOLS
+from app.tools.save_reservation import trusted_manager_approval
 
 
 def should_continue(state: AgentState) -> str:
@@ -54,29 +59,210 @@ def make_call_model(llm: Any | None = None):
 
 
 def build_graph(llm: Any | None = None, checkpointer: Any | None = None):
-    """Compile the LangGraph reservation workflow with approval and ToolNode."""
+    """Compile the LangGraph reservation workflow with guardrails, HITL, and ToolNode."""
     call_model = make_call_model(llm)
+    tool_node = ToolNode(TOOLS)
 
     def after_agent(state: AgentState) -> str:
-        return "approval" if should_continue(state) == "tools" else END
+        return "approval_check" if should_continue(state) == "tools" else END
 
-    def approval(state: AgentState) -> dict[str, Any]:
-        calls = state["messages"][-1].tool_calls
-        risky = [c for c in calls if c["name"] in NEEDS_APPROVAL]
-        if risky and not state.get("approved"):
-            return {"pending_action": risky[0]}
-        return {"pending_action": None, "approved": False}
+    def approval_check(state: AgentState) -> dict[str, Any]:
+        last = state["messages"][-1]
+        calls = list(getattr(last, "tool_calls", []) or [])
+        executed_ids = set(state.get("executed_tool_call_ids") or [])
 
-    def after_approval(state: AgentState) -> str:
-        return END if state.get("pending_action") else "tools"
+        # 1. Deterministic input validation & duplicate-execution guard before any tool runs.
+        for call in calls:
+            call_id = call.get("id", "")
+            if call["name"] == "save_reservation" and call_id in executed_ids:
+                return {
+                    "messages": [
+                        ToolMessage(
+                            content=json.dumps(
+                                {
+                                    "success": False,
+                                    "status": "rejected",
+                                    "message": "Duplicate reservation execution blocked.",
+                                }
+                            ),
+                            tool_call_id=call_id,
+                        )
+                    ],
+                    "pending_action": None,
+                    "pending_reservation": None,
+                    "requires_approval": False,
+                }
+
+            _, validation_error = validate_tool_call(call["name"], call.get("args", {}))
+            if validation_error is not None:
+                return {
+                    "messages": [
+                        ToolMessage(
+                            content=json.dumps(
+                                {
+                                    "success": False,
+                                    "status": "rejected",
+                                    "error": validation_error,
+                                }
+                            ),
+                            tool_call_id=call_id,
+                        )
+                    ],
+                    "pending_action": None,
+                    "pending_reservation": None,
+                    "requires_approval": False,
+                }
+
+        # 2. Check sensitive booking rules (>10 guests, private area, deposit).
+        for call in calls:
+            if call["name"] == "save_reservation":
+                needs_approval, reason = evaluate_approval_requirement(
+                    call["name"], call.get("args", {})
+                )
+                if needs_approval and not state.get("approved"):
+                    return {
+                        "requires_approval": True,
+                        "approval_status": "pending",
+                        "approval_reason": reason,
+                        "pending_reservation": dict(call.get("args", {})),
+                        "pending_action": call,
+                        "manager_feedback": None,
+                    }
+
+        # 3. Check outbound message gate (NEEDS_APPROVAL).
+        risky_messages = [c for c in calls if c["name"] in NEEDS_APPROVAL]
+        if risky_messages and not state.get("approved"):
+            return {
+                "requires_approval": True,
+                "approval_status": "pending",
+                "approval_reason": "Outbound customer message requires manager approval.",
+                "pending_action": risky_messages[0],
+                "pending_reservation": None,
+            }
+
+        return {
+            "requires_approval": False,
+            "pending_action": None,
+            "pending_reservation": None,
+        }
+
+    def after_approval_check(state: AgentState) -> str:
+        last = state["messages"][-1]
+        if isinstance(last, ToolMessage):
+            return "agent"
+        if state.get("requires_approval") and state.get("pending_reservation") and not state.get("approved"):
+            return "human_approval"
+        if state.get("pending_action") and not state.get("approved"):
+            return END
+        return "tools"
+
+    def human_approval(state: AgentState) -> dict[str, Any]:
+        payload = {
+            "type": "manager_approval",
+            "reservation": state.get("pending_reservation"),
+            "reason": state.get("approval_reason"),
+            "pending_action": state.get("pending_action"),
+        }
+        decision = interrupt(payload)
+
+        if isinstance(decision, dict):
+            is_approved = decision.get("approved") is True
+            manager_id = str(decision.get("approved_by") or "manager").strip() or "manager"
+            feedback = str(decision.get("feedback") or "").strip() or None
+        else:
+            is_approved = decision is True
+            manager_id = "manager"
+            feedback = None
+
+        if is_approved:
+            return {
+                "approved": True,
+                "approval_status": "approved",
+                "manager_id": manager_id,
+                "manager_feedback": feedback,
+            }
+
+        pending_call = state.get("pending_action") or {}
+        call_id = pending_call.get("id", "rejected_call")
+        reason_text = feedback or "Manager rejected the sensitive reservation request."
+        return {
+            "approved": False,
+            "requires_approval": False,
+            "approval_status": "rejected",
+            "manager_id": manager_id,
+            "manager_feedback": feedback,
+            "pending_action": None,
+            "pending_reservation": None,
+            "messages": [
+                ToolMessage(
+                    content=json.dumps(
+                        {
+                            "success": False,
+                            "status": "rejected",
+                            "message": reason_text,
+                        }
+                    ),
+                    tool_call_id=call_id,
+                )
+            ],
+        }
+
+    def after_human_approval(state: AgentState) -> str:
+        if state.get("approval_status") == "approved" and state.get("approved"):
+            return "tools"
+        return "agent"
+
+    def run_tools(state: AgentState) -> dict[str, Any]:
+        last = state["messages"][-1]
+        calls = list(getattr(last, "tool_calls", []) or [])
+        executed = list(state.get("executed_tool_call_ids") or [])
+
+        if state.get("approved") and state.get("approval_status") == "approved":
+            manager_id = str(state.get("manager_id") or "manager")
+            with trusted_manager_approval(manager_id):
+                result = tool_node.invoke(state)
+        else:
+            result = tool_node.invoke(state)
+
+        for call in calls:
+            if call["name"] == "save_reservation" and call.get("id"):
+                if call["id"] not in executed:
+                    executed.append(call["id"])
+
+        return {
+            **result,
+            "approved": False,
+            "requires_approval": False,
+            "pending_action": None,
+            "pending_reservation": None,
+            "executed_tool_call_ids": executed,
+        }
 
     workflow = StateGraph(AgentState)
     workflow.add_node("agent", call_model)
-    workflow.add_node("approval", approval)
-    workflow.add_node("tools", ToolNode(TOOLS))
+    workflow.add_node("approval_check", approval_check)
+    workflow.add_node("human_approval", human_approval)
+    workflow.add_node("tools", run_tools)
+
     workflow.add_edge(START, "agent")
-    workflow.add_conditional_edges("agent", after_agent, {"approval": "approval", END: END})
-    workflow.add_conditional_edges("approval", after_approval, {"tools": "tools", END: END})
+    workflow.add_conditional_edges(
+        "agent", after_agent, {"approval_check": "approval_check", END: END}
+    )
+    workflow.add_conditional_edges(
+        "approval_check",
+        after_approval_check,
+        {
+            "human_approval": "human_approval",
+            "tools": "tools",
+            "agent": "agent",
+            END: END,
+        },
+    )
+    workflow.add_conditional_edges(
+        "human_approval",
+        after_human_approval,
+        {"tools": "tools", "agent": "agent"},
+    )
     workflow.add_edge("tools", "agent")
     return workflow.compile(checkpointer=checkpointer or MemorySaver())
 

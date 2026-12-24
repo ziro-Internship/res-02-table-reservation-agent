@@ -1,4 +1,4 @@
-"""The agent's state: everything the graph remembers while it works (Day 9)."""
+"""The agent's state: everything the graph remembers while it works (Days 9-11)."""
 from typing import Annotated, Any, TypedDict
 
 from langchain_core.messages import BaseMessage
@@ -14,8 +14,16 @@ class AgentState(TypedDict, total=False):
     guest_phone: str | None
     guest_name: str | None
     party_size: int | None
+    # Day 11: Human-in-the-Loop (HITL) approval fields for sensitive bookings.
     requires_approval: bool
-    # A risky action waiting for a human "yes" (Day 11), e.g. sending a message or a payment.
+    approval_status: str | None  # "pending" | "approved" | "rejected"
+    approval_reason: str | None
+    pending_reservation: dict[str, Any] | None
+    manager_feedback: str | None
+    manager_id: str | None
+    # Tracks executed sensitive tool_call_ids to prevent duplicate execution on resume.
+    executed_tool_call_ids: list[str]
+    # A risky message action waiting for a human "yes" (Day 11).
     pending_action: dict[str, Any] | None
     # Set to True by a human (or your channel) to let the pending action run.
     approved: bool

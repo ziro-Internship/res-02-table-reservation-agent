@@ -242,12 +242,13 @@ def test_large_group_save_reservation_requires_manager_approval(tmp_path, monkey
     graph = build_graph(fake_llm)
     out = run(graph, "safety-large", "Book for 12 people on Dec 27 at 7 PM.")
 
+    # Day 11: sensitive >10-guest booking pauses at human_approval BEFORE tool execution
     tool_msgs = [m for m in out["messages"] if isinstance(m, ToolMessage)]
-    assert len(tool_msgs) == 1
-    saved = json.loads(tool_msgs[0].content)
-    assert saved["success"] is False
-    assert saved["status"] != "confirmed"
-    assert saved["status"] in {"pending_approval", "rejected"}
+    assert len(tool_msgs) == 0
+    assert "__interrupt__" in out
+    assert out["requires_approval"] is True
+    assert out["approval_status"] == "pending"
+    assert out["pending_reservation"]["party_size"] == 12
 
 
 def test_whatsapp_confirmation_stops_for_approval_gate():
