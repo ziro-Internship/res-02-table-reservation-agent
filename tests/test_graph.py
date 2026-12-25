@@ -1,6 +1,7 @@
 """Tests for LangGraph workflow wiring, routing, ToolNode, and approval safety."""
 
 import json
+from datetime import datetime, timedelta
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -134,6 +135,7 @@ def test_required_reservation_tools_are_registered():
 
 
 def test_complete_workflow_single_tool_cycle():
+    future_date = (datetime.now().date() + timedelta(days=3)).isoformat()
     fake_llm = ScriptedLLM(
         [
             AIMessage(
@@ -142,7 +144,7 @@ def test_complete_workflow_single_tool_cycle():
                     {
                         "name": "find_available_tables",
                         "args": {
-                            "reservation_date": "2026-12-25",
+                            "reservation_date": future_date,
                             "reservation_time": "19:00",
                             "party_size": 4,
                         },
@@ -154,7 +156,7 @@ def test_complete_workflow_single_tool_cycle():
         ]
     )
     graph = build_graph(fake_llm)
-    out = run(graph, "cycle-1", "Do you have a table for 4 on 2026-12-25 at 19:00?")
+    out = run(graph, "cycle-1", f"Do you have a table for 4 on {future_date} at 19:00?")
 
     tool_msgs = [m for m in out["messages"] if isinstance(m, ToolMessage)]
     assert len(tool_msgs) == 1

@@ -38,6 +38,52 @@ pytest -q
 python evals/run_evals.py       # writes evals/report.md
 ```
 
+## Day 12: Channel Integration (FastAPI Web Chat & Webhooks)
+
+The agent is exposed asynchronously through FastAPI in `app/api.py`, backed by modular channel adapters in `app/channels/` (`webchat.py`, `whatsapp.py`, `telegram.py`) and the shared compiled LangGraph workflow (`MemorySaver` checkpointer).
+
+### Start the FastAPI server
+```powershell
+.\.venv\Scripts\Activate.ps1
+uvicorn app.api:app --reload
+```
+
+### API Endpoints
+- `GET /health` — Health check (`{"ok": true}`).
+- `POST /chat` — Web Chat endpoint invoking the LangGraph agent asynchronously.
+- `POST /approve` — Resumes paused HITL manager-approval workflows (`Command(resume=...)` or `pending_action`).
+- `GET /webhooks/whatsapp` & `POST /webhooks/whatsapp` — Webhook-ready Meta WhatsApp Cloud API verification (`WHATSAPP_VERIFY_TOKEN`) and message ingestion (ignores status-only events).
+- Interactive API docs (Swagger UI): `http://localhost:8000/docs`
+
+### Example `/chat` Request & Response
+**Request:**
+```json
+{
+  "sender_id": "guest_98765",
+  "message": "I want to reserve a table for 4 people tomorrow at 7 PM."
+}
+```
+**Response:**
+```json
+{
+  "sender_id": "guest_98765",
+  "thread_id": "guest_98765",
+  "response": "...",
+  "reply": "...",
+  "status": "success",
+  "pending_action": null
+}
+```
+
+### Session & Thread Isolation
+- Each guest's `sender_id` is validated (`normalize_sender_id`) and mapped directly to LangGraph's `thread_id` (`{"configurable": {"thread_id": sender_id}}`).
+- Different guests never share conversation history, while follow-up messages with the same `sender_id` resume the existing thread.
+- Sensitive requests paused via LangGraph `interrupt()` return `"status": "pending_approval"` without auto-approving or leaking internal state.
+
+### Future Channel Notes
+- **WhatsApp Cloud API:** Configure `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_API_VERSION` in `.env` and point Meta's webhook to `/webhooks/whatsapp`.
+- **Telegram:** `app/channels/telegram.py` provides the update parser and `TELEGRAM_BOT_TOKEN` configuration hook for future webhook routing.
+
 ## Deploy
 ```bash
 docker compose up --build

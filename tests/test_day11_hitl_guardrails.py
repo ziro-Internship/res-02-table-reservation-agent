@@ -87,7 +87,7 @@ def test_approval_required_for_party_11_private_dining_and_deposit():
 
 def test_hitl_approved_reservation_executes_once_and_preserves_details(tmp_path, monkeypatch):
     _setup_temp_csvs(tmp_path, monkeypatch)
-    booking_iso = _future_iso(days=4, hour=19, minute=0)
+    booking_iso = _future_iso(days=45, hour=19, minute=0)
     llm = ScriptedToolLLM(
         [
             AIMessage(
