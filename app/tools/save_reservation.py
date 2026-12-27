@@ -1,6 +1,7 @@
 """Create, update, and cancel reservations in the existing CSV dataset."""
 
 import csv
+import logging
 import os
 import tempfile
 import threading
@@ -34,6 +35,7 @@ RESERVATION_COLUMNS = [
 ]
 
 _LOCAL_LOCK = threading.RLock()
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -599,5 +601,9 @@ def save_reservation(
             return result
     except _RejectedAction as exc:
         return _failure(str(exc), reservation_id)
-    except (OSError, UnicodeError, csv.Error, ValueError) as exc:
-        return _error(f"Reservation data could not be safely updated: {exc}")
+    except Exception:
+        logger.exception("save_reservation_storage_failure", extra={"action": action})
+        return _error(
+            "I'm sorry, but I couldn't complete your reservation due to a temporary system issue. "
+            "Please try again shortly."
+        )

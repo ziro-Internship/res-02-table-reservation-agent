@@ -1,7 +1,9 @@
 """Send a single WhatsApp text message through the Cloud API."""
 
+import logging
 import os
 import re
+import time
 from typing import Any
 
 import httpx
@@ -12,7 +14,11 @@ from app.tools.reservation_tools import _normalize_phone_number
 API_VERSION_PATTERN = re.compile(r"^v\d+\.\d+$")
 PHONE_NUMBER_ID_PATTERN = re.compile(r"^\d+$")
 REQUEST_TIMEOUT_SECONDS = 10.0
+MAX_RETRIES = 2
+INITIAL_BACKOFF_SECONDS = 0.05
+TRANSIENT_HTTP_STATUSES = {429, 500, 502, 503, 504}
 WHATSAPP_API_BASE_URL = "https://graph.facebook.com"
+logger = logging.getLogger(__name__)
 
 
 def _result(
@@ -71,29 +77,56 @@ def send_whatsapp_message(to_phone: str, message_body: str) -> dict[str, Any]:
         "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/json",
     }
-    try:
-        response = httpx.post(
-            endpoint,
-            json=payload,
-            headers=headers,
-            timeout=REQUEST_TIMEOUT_SECONDS,
-        )
-    except httpx.TimeoutException:
-        return _result("error", recipient, "The WhatsApp request timed out.")
-    except httpx.RequestError:
-        return _result("error", recipient, "Unable to connect to the WhatsApp API.")
+    last_error = "Unable to connect to the WhatsApp API."
+    for attempt in range(MAX_RETRIES + 1):
+        try:
+            response = httpx.post(
+                endpoint,
+                json=payload,
+                headers=headers,
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            )
+        except httpx.TimeoutException:
+            last_error = "The WhatsApp request timed out."
+            logger.warning("whatsapp_request_timeout", extra={"attempt": attempt + 1})
+            if attempt < MAX_RETRIES:
+                time.sleep(INITIAL_BACKOFF_SECONDS * (2**attempt))
+                continue
+            return _result("error", recipient, last_error)
+        except httpx.RequestError:
+            last_error = "Unable to connect to the WhatsApp API."
+            logger.warning("whatsapp_request_error", extra={"attempt": attempt + 1})
+            if attempt < MAX_RETRIES:
+                time.sleep(INITIAL_BACKOFF_SECONDS * (2**attempt))
+                continue
+            return _result("error", recipient, last_error)
 
-    if response.status_code in {401, 403}:
-        return _result(
-            "error",
-            recipient,
-            "WhatsApp authentication failed; check the configured credentials.",
-        )
-    if not response.is_success:
-        return _result(
-            "error",
-            recipient,
-            f"WhatsApp API returned HTTP {response.status_code}.",
-        )
+        if response.status_code in {401, 403}:
+            return _result(
+                "error",
+                recipient,
+                "WhatsApp authentication failed; check the configured credentials.",
+            )
+        if response.status_code in TRANSIENT_HTTP_STATUSES:
+            last_error = (
+                "WhatsApp API rate limit reached; please try again shortly."
+                if response.status_code == 429
+                else f"WhatsApp API returned HTTP {response.status_code}."
+            )
+            logger.warning(
+                "whatsapp_transient_http_error",
+                extra={"status_code": response.status_code, "attempt": attempt + 1},
+            )
+            if attempt < MAX_RETRIES:
+                time.sleep(INITIAL_BACKOFF_SECONDS * (2**attempt))
+                continue
+            return _result("error", recipient, last_error)
+        if not response.is_success:
+            return _result(
+                "error",
+                recipient,
+                f"WhatsApp API returned HTTP {response.status_code}.",
+            )
+        return _result("sent", recipient, "WhatsApp message sent successfully.")
 
-    return _result("sent", recipient, "WhatsApp message sent successfully.")
+    return _result("error", recipient, last_error)

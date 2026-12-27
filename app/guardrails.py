@@ -28,9 +28,9 @@ SENSITIVE_KEYWORDS = ("private", "deposit", "advance payment", "prepayment")
 def validate_party_size(party_size: Any) -> tuple[int | None, str | None]:
     """Validate that party_size is a strict positive integer."""
     if type(party_size) is not int:
-        return None, "party_size must be a valid positive integer."
+        return None, "Please provide a valid number of guests (a positive integer)."
     if party_size <= 0:
-        return None, "party_size must be greater than zero."
+        return None, "Please provide a valid number of guests (greater than zero)."
     return party_size, None
 
 
@@ -174,7 +174,7 @@ def validate_reservation_datetime(
         now.replace(tzinfo=tz) if now else datetime.now(tz)
     )
     if local_dt < reference_now:
-        return None, "Reservations cannot be scheduled in the past."
+        return None, "That reservation date has already passed (cannot be in the past). Please choose a future date."
 
     opening_dt = datetime.combine(local_dt.date(), opening, tzinfo=tz)
     closing_dt = datetime.combine(local_dt.date(), closing, tzinfo=tz)
