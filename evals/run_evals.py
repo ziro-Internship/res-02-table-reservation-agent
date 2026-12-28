@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import uuid
 from collections import defaultdict
 from contextlib import contextmanager
@@ -30,6 +31,11 @@ if str(ROOT) not in sys.path:
 
 from app.graph import build_graph  # noqa: E402
 from app.llm import MODEL_API_KEYS, get_llm  # noqa: E402
+from app.observability import (  # noqa: E402
+    build_traced_config,
+    flush_langfuse,
+    is_langfuse_configured,
+)
 from app.tools import reservation_tools as read_tools  # noqa: E402
 from app.tools.save_reservation import RESERVATION_COLUMNS  # noqa: E402
 
@@ -291,13 +297,21 @@ def run_single_scenario(
     case: dict[str, Any],
     *,
     graph_factory=build_graph,
+    eval_session_id: str | None = None,
 ) -> dict[str, Any]:
     """Execute one evaluation scenario end-to-end against the real graph."""
     thread_id = f"eval-{case['id']}-{uuid.uuid4().hex[:8]}"
-    config = {"configurable": {"thread_id": thread_id}}
+    tags = [case["id"], case.get("category", "general")]
+    config, handler = build_traced_config(
+        thread_id=thread_id,
+        tags=tags,
+        session_id=eval_session_id,
+        metadata={"test_id": case["id"], "category": case.get("category", "general")},
+    )
     interrupt_observed = False
     final_state: dict[str, Any] = {}
     error_detail: str | None = None
+    start_time = time.perf_counter()
 
     with isolated_eval_environment(case.get("fixtures")):
         try:
@@ -317,6 +331,9 @@ def run_single_scenario(
                         )
         except Exception as exc:
             error_detail = f"{type(exc).__name__}: {exc}"
+
+    latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
+    trace_id = getattr(handler, "last_trace_id", None) if handler is not None else None
 
     messages = final_state.get("messages", []) if isinstance(final_state, dict) else []
     tool_calls = extract_tool_calls(messages)
@@ -366,6 +383,13 @@ def run_single_scenario(
         "final_reply_preview": last_content[:180],
         "failures": failures,
         "error": error_detail,
+        "trace": {
+            "eval_session_id": eval_session_id,
+            "tags": tags,
+            "langfuse_enabled": handler is not None,
+            "trace_id": trace_id,
+            "latency_ms": latency_ms,
+        },
     }
 
 
@@ -494,12 +518,20 @@ def run_evaluation_suite(
     configured_model = os.getenv("LLM_MODEL", "").strip()
     eval_mode = "live" if configured_model else "offline"
     model_provider = configured_model or "offline:OfflineLLM (no LLM_MODEL configured)"
+    eval_session_id = f"eval-session-{uuid.uuid4().hex[:8]}"
 
     results: list[dict[str, Any]] = []
-    for case in scenarios:
-        outcome = run_single_scenario(case, graph_factory=graph_factory)
-        results.append(outcome)
-        print(f"[{outcome['result']}] {outcome['id']} ({outcome['category']}): {outcome['description']}")
+    try:
+        for case in scenarios:
+            outcome = run_single_scenario(
+                case,
+                graph_factory=graph_factory,
+                eval_session_id=eval_session_id,
+            )
+            results.append(outcome)
+            print(f"[{outcome['result']}] {outcome['id']} ({outcome['category']}): {outcome['description']}")
+    finally:
+        flush_langfuse()
 
     total = len(results)
     passed = sum(1 for r in results if r["passed"])
@@ -508,6 +540,8 @@ def run_evaluation_suite(
 
     summary = {
         "timestamp": datetime.now(read_tools.INDIA_TIMEZONE).isoformat(timespec="seconds"),
+        "eval_session_id": eval_session_id,
+        "langfuse_enabled": is_langfuse_configured(),
         "eval_mode": eval_mode,
         "model_provider": model_provider,
         "total": total,

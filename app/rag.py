@@ -58,11 +58,29 @@ class LocalHashedEmbeddings(Embeddings):
 def get_embeddings() -> Embeddings:
     """Return configured embeddings provider, or LocalHashedEmbeddings when offline."""
     model = os.getenv("EMBEDDING_MODEL", "").strip()
-    if model and os.getenv("OPENAI_API_KEY", "").strip():
+    if not model:
+        return LocalHashedEmbeddings()
+
+    provider, sep, model_id = model.partition(":")
+    resolved_model = model_id.strip() if sep else model
+    provider_key = provider.strip().casefold() if sep else (
+        "google_genai" if "gemini" in resolved_model.lower() else "openai"
+    )
+
+    if provider_key == "google_genai" and os.getenv("GOOGLE_API_KEY", "").strip():
+        from langchain_google_genai import GoogleGenerativeAIEmbeddings
+
+        dim_raw = os.getenv("EMBEDDING_DIMENSIONS", "768").strip()
+        kwargs: dict[str, Any] = {"model": resolved_model}
+        if dim_raw.isdigit():
+            kwargs["output_dimensionality"] = int(dim_raw)
+        return GoogleGenerativeAIEmbeddings(**kwargs)
+
+    if provider_key == "openai" and os.getenv("OPENAI_API_KEY", "").strip():
         from langchain_openai import OpenAIEmbeddings
 
-        model_name = model.split(":", 1)[-1]
-        return OpenAIEmbeddings(model=model_name)
+        return OpenAIEmbeddings(model=resolved_model)
+
     return LocalHashedEmbeddings()
 
 

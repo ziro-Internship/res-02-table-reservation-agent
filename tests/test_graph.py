@@ -219,6 +219,7 @@ def test_large_group_save_reservation_requires_manager_approval(tmp_path, monkey
     monkeypatch.setattr(read_tools, "TABLES_CSV", tables_copy)
     monkeypatch.setattr(read_tools, "RESERVATIONS_CSV", res_copy)
 
+    future_iso = (datetime.now().date() + timedelta(days=5)).isoformat() + "T19:00:00+05:30"
     fake_llm = ScriptedLLM(
         [
             AIMessage(
@@ -231,7 +232,7 @@ def test_large_group_save_reservation_requires_manager_approval(tmp_path, monkey
                             "guest_name": "Ananya Test",
                             "guest_phone": "+1-555-0199",
                             "party_size": 12,
-                            "booking_time": "2026-12-27T19:00:00+05:30",
+                            "booking_time": future_iso,
                             "table_id": "T1",
                         },
                         "id": "call_save_large",

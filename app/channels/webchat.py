@@ -5,6 +5,8 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
 
+from app.observability import build_traced_config
+
 SENDER_ID_PATTERN = re.compile(r"^[A-Za-z0-9_+.:-]{1,100}$")
 SAFE_FALLBACK_REPLY = (
     "I received your message, but could not generate a response right now. "
@@ -60,7 +62,12 @@ async def handle_webchat_message(
 ) -> dict[str, Any]:
     """Invoke the compiled LangGraph workflow asynchronously for a single sender."""
     normalized_sender = normalize_sender_id(sender_id)
-    config = {"configurable": {"thread_id": normalized_sender}}
+    config, _ = build_traced_config(
+        thread_id=normalized_sender,
+        tags=["webchat"],
+        session_id=normalized_sender,
+        metadata={"channel": "webchat"},
+    )
     out = await graph.ainvoke(
         {"messages": [HumanMessage(content=message)]},
         config=config,
