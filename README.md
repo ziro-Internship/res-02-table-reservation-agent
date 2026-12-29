@@ -1,6 +1,6 @@
 # Table Reservation Agent
 
-> A WhatsApp-first AI agent that helps restaurant and café managers manage table reservations, availability, confirmations, and reminders.
+> A conversational AI agent that helps restaurant and café managers manage table reservations, availability, confirmations, and reminders via **WebChat** and **Telegram**.
 
 Built in the **Ziro.digital 20-Day Agent Internship**.
 
@@ -35,12 +35,12 @@ uvicorn app.api:app --reload    # or run the API on http://localhost:8000
 ## Tests and evals
 ```bash
 pytest -q
-python evals/run_evals.py       # writes evals/report.md
+python evals/run_evals.py       # writes EVALS.md and evals/results.json
 ```
 
-## Day 12: Channel Integration (FastAPI Web Chat & Webhooks)
+## Day 12: Channel Integration (WebChat & Telegram)
 
-The agent is exposed asynchronously through FastAPI in `app/api.py`, backed by modular channel adapters in `app/channels/` (`webchat.py`, `whatsapp.py`, `telegram.py`) and the shared compiled LangGraph workflow (`MemorySaver` checkpointer).
+The agent is exposed asynchronously through FastAPI in `app/api.py`, backed by modular channel adapters in `app/channels/` (`webchat.py` and `telegram.py`) and the shared compiled LangGraph workflow (`MemorySaver` checkpointer). **Approved channels:** WebChat and Telegram (WhatsApp is out of scope).
 
 ### Start the FastAPI server
 ```powershell
@@ -49,10 +49,10 @@ uvicorn app.api:app --reload
 ```
 
 ### API Endpoints
-- `GET /health` — Health check (`{"ok": true}`).
-- `POST /chat` — Web Chat endpoint invoking the LangGraph agent asynchronously.
+- `GET /health` — Health check (`{"ok": true}` locally, or PostgreSQL-backed health when `DATABASE_URL` is configured).
+- `POST /chat` — WebChat endpoint invoking the LangGraph agent asynchronously.
 - `POST /approve` — Resumes paused HITL manager-approval workflows (`Command(resume=...)` or `pending_action`).
-- `GET /webhooks/whatsapp` & `POST /webhooks/whatsapp` — Webhook-ready Meta WhatsApp Cloud API verification (`WHATSAPP_VERIFY_TOKEN`) and message ingestion (ignores status-only events).
+- `POST /webhooks/telegram` — Telegram Bot webhook ingestion using `TELEGRAM_BOT_TOKEN` and `extract_telegram_message()`.
 - Interactive API docs (Swagger UI): `http://localhost:8000/docs`
 
 ### Example `/chat` Request & Response
@@ -80,9 +80,9 @@ uvicorn app.api:app --reload
 - Different guests never share conversation history, while follow-up messages with the same `sender_id` resume the existing thread.
 - Sensitive requests paused via LangGraph `interrupt()` return `"status": "pending_approval"` without auto-approving or leaking internal state.
 
-### Future Channel Notes
-- **WhatsApp Cloud API:** Configure `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_API_VERSION` in `.env` and point Meta's webhook to `/webhooks/whatsapp`.
-- **Telegram:** `app/channels/telegram.py` provides the update parser and `TELEGRAM_BOT_TOKEN` configuration hook for future webhook routing.
+### Channel Configuration Notes
+- **WebChat:** Enabled out of the box via `POST /chat`.
+- **Telegram:** Configure `TELEGRAM_BOT_TOKEN` in `.env` and point your Telegram bot webhook to `POST /webhooks/telegram`.
 
 ## Deploy
 ```bash

@@ -30,9 +30,9 @@ class MemoryAwareMockLLM:
                 content="",
                 tool_calls=[
                     {
-                        "name": "send_whatsapp_message",
-                        "args": {"to_phone": "+1-555-0101", "message_body": "Pending check"},
-                        "id": "call_wa_mem",
+                        "name": "send_message",
+                        "args": {"to": "Guest", "text": "Pending check"},
+                        "id": "call_msg_mem",
                     }
                 ],
             )
@@ -98,13 +98,13 @@ def test_approval_state_preserved_across_resumed_thread():
     config = {"configurable": {"thread_id": "approval-mem-1"}}
 
     paused = graph.invoke(
-        {"messages": [HumanMessage(content="Please send WhatsApp update")]},
+        {"messages": [HumanMessage(content="Please send update")]},
         config=config,
     )
-    assert paused["pending_action"]["name"] == "send_whatsapp_message"
+    assert paused["pending_action"]["name"] == "send_message"
 
     state_snapshot = graph.get_state(config)
-    assert state_snapshot.values["pending_action"]["name"] == "send_whatsapp_message"
+    assert state_snapshot.values["pending_action"]["name"] == "send_message"
 
 
 def test_api_generates_and_reuses_conversation_thread_id():

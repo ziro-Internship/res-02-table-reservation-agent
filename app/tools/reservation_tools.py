@@ -112,6 +112,11 @@ def get_reservation_by_phone(phone_number: str) -> dict[str, Any]:
             "error": "Enter a valid phone number containing 7 to 15 digits.",
         }
 
+    from app.db import is_database_configured, pg_get_reservation_by_phone
+
+    if is_database_configured():
+        return pg_get_reservation_by_phone(normalized_phone)
+
     try:
         rows = _read_csv(
             RESERVATIONS_CSV,
@@ -296,6 +301,14 @@ def find_available_tables(
                 "tables": [],
                 "reason": "section must be one of indoor, outdoor, AC, or family.",
             }
+
+    from app.db import is_database_configured, pg_find_available_tables
+
+    assert booking_datetime is not None
+    if is_database_configured():
+        return pg_find_available_tables(
+            party_size, booking_datetime, requested_section
+        )
 
     try:
         table_rows = _read_csv(TABLES_CSV, {"table_id", "capacity", "section", "is_active"})

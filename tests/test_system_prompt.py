@@ -72,7 +72,8 @@ def test_prompt_contains_mandatory_operational_and_information_rules():
     assert "customer's name, phone number, reservation date" in system_message
     assert "only for information that is still missing" in system_message
     assert "Use save_reservation" in system_message
-    assert "status \"sent\"" in system_message
+    assert "WebChat and Telegram" in system_message
+    assert "do not claim WhatsApp is supported" in system_message
 
 
 def test_missing_configuration_file_has_meaningful_error(tmp_path: Path):

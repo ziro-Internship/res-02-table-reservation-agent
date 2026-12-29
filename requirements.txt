@@ -8,11 +8,12 @@ langchain-openai>=0.3
 langchain-google-genai>=2.1
 # langchain-groq>=0.3
 
-# API / channel
+# API / channel / database
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.7
 python-dotenv>=1.0
+psycopg[binary]>=3.2
 
 # Data, evals, tests, observability
 faker>=30.0

@@ -577,6 +577,28 @@ def save_reservation(
     except _RejectedAction as exc:
         return _failure(str(exc), reservation_id)
 
+    from app.db import is_database_configured, pg_save_reservation
+
+    if is_database_configured():
+        return pg_save_reservation(
+            action=action,
+            guest_name=guest_name,
+            guest_phone_digits=guest_phone_digits,
+            guest_phone_normalized=guest_phone_normalized,
+            party_size=party_size,
+            booking_time=booking_time,
+            table_id=table_id,
+            reservation_id=reservation_id,
+            special_requests=special_requests,
+            now_dt=datetime.now(read_tools.INDIA_TIMEZONE),
+            approval_context=_MANAGER_APPROVAL.get(),
+            requires_approval_fn=_requires_approval,
+            normalize_booking_time_fn=_normalize_booking_time,
+            validate_name_fn=_validate_name,
+            validate_party_size_fn=_validate_party_size,
+            validate_table_id_fn=_validate_table_id,
+        )
+
     reservations_path = read_tools.RESERVATIONS_CSV
     now = datetime.now(read_tools.INDIA_TIMEZONE).isoformat(timespec="seconds")
     try:

@@ -1,6 +1,7 @@
 """Integration tests combining multi-turn memory, reservation tools, and RAG (Day 10)."""
 
 import json
+from datetime import datetime, timedelta
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -61,7 +62,7 @@ class MultiTurnReservationAndRagLLM:
                         "name": "find_available_tables",
                         "args": {
                             "party_size": 4,
-                            "reservation_date": "2026-12-28",
+                            "reservation_date": (datetime.now().date() + timedelta(days=3)).isoformat(),
                             "reservation_time": "19:00",
                             "section": "outdoor",
                         },

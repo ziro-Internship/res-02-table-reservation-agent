@@ -4,26 +4,47 @@ Run: uvicorn app.api:app --reload
 """
 import logging
 import uuid
+from contextlib import asynccontextmanager
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import PlainTextResponse
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from langgraph.types import Command
 from pydantic import BaseModel, Field, field_validator
 
+from app.channels.telegram import extract_telegram_message
 from app.channels.webchat import (
     extract_assistant_response,
+    format_manager_rejection_reply,
     handle_webchat_message,
     normalize_sender_id,
 )
-from app.channels.whatsapp import extract_whatsapp_messages, verify_whatsapp_webhook
+from app.db import (
+    check_database_health,
+    init_schema_and_seed,
+    is_database_configured,
+    wait_for_db,
+)
 from app.graph import build_graph
 
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Table Reservation Agent API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize PostgreSQL schema and idempotent seed data on startup."""
+    if is_database_configured():
+        if wait_for_db(max_attempts=5, delay_seconds=1.0):
+            try:
+                init_schema_and_seed()
+            except Exception:
+                logger.exception("startup_db_init_failed")
+    yield
+
+
+app = FastAPI(title="Table Reservation Agent API", lifespan=lifespan)
 graph = build_graph()
 
 
@@ -58,27 +79,45 @@ class ApproveIn(BaseModel):
 
 
 @app.get("/health")
-def health() -> dict[str, bool]:
-    return {"ok": True}
+def health():
+    if not is_database_configured():
+        return {"ok": True}
+
+    ok, db_status = check_database_health()
+    payload = {
+        "status": "healthy" if ok else "unhealthy",
+        "application": "RES-02 Table Reservation Agent",
+        "database": db_status,
+    }
+    if not ok:
+        return JSONResponse(status_code=503, content=payload)
+    return payload
 
 
 @app.post("/chat", response_model=ChatOut)
 async def chat(body: ChatIn) -> dict[str, Any]:
-    raw_sender = body.sender_id if body.sender_id is not None else body.thread_id
-    if raw_sender is not None:
-        try:
-            effective_sender = normalize_sender_id(raw_sender)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-    else:
-        effective_sender = f"web_{uuid.uuid4().hex[:12]}"
+    generated_id: str | None = None
+    if body.sender_id is None and body.thread_id is None:
+        generated_id = f"web_{uuid.uuid4().hex[:12]}"
+
+    raw_sender = body.sender_id if body.sender_id is not None else (body.thread_id or generated_id)
+    raw_thread = body.thread_id if body.thread_id is not None else raw_sender
+
+    try:
+        effective_sender = normalize_sender_id(raw_sender)
+        effective_thread = normalize_sender_id(raw_thread)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     try:
         return await handle_webchat_message(
             graph,
             sender_id=effective_sender,
+            thread_id=effective_thread,
             message=body.message,
         )
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("chat_invocation_failed")
         raise HTTPException(
@@ -100,6 +139,13 @@ async def approve(body: ApproveIn) -> dict[str, Any]:
         has_interrupt = any(
             getattr(task, "interrupts", None) for task in (snapshot.tasks or ())
         )
+        has_pending_action = bool((snapshot.values or {}).get("pending_action"))
+
+        if not has_interrupt and not has_pending_action:
+            raise HTTPException(
+                status_code=404,
+                detail="No pending approval found for this thread_id.",
+            )
 
         if has_interrupt:
             out = await graph.ainvoke(
@@ -124,12 +170,19 @@ async def approve(body: ApproveIn) -> dict[str, Any]:
 
         if not body.approve:
             graph.update_state(
-                config, {"pending_action": None, "approval_status": "rejected"}
+                config,
+                {
+                    "pending_action": None,
+                    "pending_reservation": None,
+                    "approval_status": "rejected",
+                    "manager_feedback": body.feedback,
+                },
             )
+            rejection_reply = format_manager_rejection_reply(body.feedback)
             return {
                 "thread_id": thread_id,
-                "reply": "Okay, I won't do that.",
-                "response": "Okay, I won't do that.",
+                "reply": rejection_reply,
+                "response": rejection_reply,
                 "status": "rejected",
                 "pending_action": None,
                 "approval_status": "rejected",
@@ -146,6 +199,8 @@ async def approve(body: ApproveIn) -> dict[str, Any]:
             "pending_action": pending_action,
             "approval_status": out.get("approval_status"),
         }
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("approval_invocation_failed")
         raise HTTPException(
@@ -154,30 +209,22 @@ async def approve(body: ApproveIn) -> dict[str, Any]:
         )
 
 
-@app.get("/webhooks/whatsapp")
-def whatsapp_verify(
-    hub_mode: str | None = Query(default=None, alias="hub.mode"),
-    hub_verify_token: str | None = Query(default=None, alias="hub.verify_token"),
-    hub_challenge: str | None = Query(default=None, alias="hub.challenge"),
-) -> PlainTextResponse:
-    challenge = verify_whatsapp_webhook(hub_mode, hub_verify_token, hub_challenge)
-    if challenge is None:
-        raise HTTPException(status_code=403, detail="Invalid verification token.")
-    return PlainTextResponse(content=challenge, status_code=200)
-
-
-@app.post("/webhooks/whatsapp")
-async def whatsapp_ingest(payload: dict[str, Any]) -> dict[str, Any]:
-    messages = extract_whatsapp_messages(payload)
-    if not messages:
+@app.post("/webhooks/telegram")
+async def telegram_ingest(payload: dict[str, Any]) -> dict[str, Any]:
+    parsed = extract_telegram_message(payload)
+    if parsed is None:
         return {"status": "ignored", "processed": 0}
 
-    processed = 0
-    for sender_phone, text in messages:
-        try:
-            sender_key = normalize_sender_id(f"wa_{sender_phone}")
-            await handle_webchat_message(graph, sender_id=sender_key, message=text)
-            processed += 1
-        except Exception:
-            logger.exception("whatsapp_message_processing_failed")
-    return {"status": "ok", "processed": processed}
+    sender_id, text = parsed
+    try:
+        sender_key = normalize_sender_id(sender_id)
+        await handle_webchat_message(graph, sender_id=sender_key, message=text)
+        return {"status": "ok", "processed": 1}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("telegram_message_processing_failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to process Telegram message right now.",
+        )

@@ -139,43 +139,29 @@ def test_graph_invocation_error_returns_safe_500(monkeypatch):
     assert "sensitive internal db connection string" not in resp.text
 
 
-def test_whatsapp_webhook_verification_and_status_only_ignore(monkeypatch):
-    monkeypatch.setenv("WHATSAPP_VERIFY_TOKEN", "verify-secret-123")
+def test_whatsapp_webhook_routes_not_registered():
+    assert client.get("/webhooks/whatsapp").status_code == 404
+    assert client.post("/webhooks/whatsapp", json={"entry": []}).status_code == 404
 
-    ok = client.get(
-        "/webhooks/whatsapp",
-        params={
-            "hub.mode": "subscribe",
-            "hub.verify_token": "verify-secret-123",
-            "hub.challenge": "998877",
-        },
+
+def test_telegram_webhook_routes_text_and_ignores_non_text(monkeypatch):
+    seen: list[tuple[str, str]] = []
+
+    class FakeGraph:
+        async def ainvoke(self, payload, config):
+            seen.append((config["configurable"]["thread_id"], payload["messages"][0].content))
+            return {"messages": [AIMessage(content="Telegram reply")]}
+
+    monkeypatch.setattr(api_module, "graph", FakeGraph())
+
+    ok = client.post(
+        "/webhooks/telegram",
+        json={"message": {"from": {"id": 12345}, "text": "Book for 2"}},
     )
     assert ok.status_code == 200
-    assert ok.text == "998877"
+    assert ok.json() == {"status": "ok", "processed": 1}
+    assert seen == [("tg_12345", "Book for 2")]
 
-    bad = client.get(
-        "/webhooks/whatsapp",
-        params={
-            "hub.mode": "subscribe",
-            "hub.verify_token": "wrong-token",
-            "hub.challenge": "998877",
-        },
-    )
-    assert bad.status_code == 403
-
-    status_only_payload = {
-        "entry": [
-            {
-                "changes": [
-                    {
-                        "value": {
-                            "statuses": [{"id": "wamid.123", "status": "delivered"}]
-                        }
-                    }
-                ]
-            }
-        ]
-    }
-    ignored = client.post("/webhooks/whatsapp", json=status_only_payload)
+    ignored = client.post("/webhooks/telegram", json={"callback_query": {"id": "cb1"}})
     assert ignored.status_code == 200
     assert ignored.json() == {"status": "ignored", "processed": 0}

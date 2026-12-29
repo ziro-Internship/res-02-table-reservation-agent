@@ -140,7 +140,7 @@ pytest -q
 ```
 
 ### Run Scripted Evaluations
-Runs the evaluation conversations in `evals/conversations.yaml` and writes `evals/report.md`:
+Runs the evaluation suite (`evals/dataset.json`) and writes `EVALS.md` and `evals/results.json`:
 
 ```powershell
 python evals/run_evals.py

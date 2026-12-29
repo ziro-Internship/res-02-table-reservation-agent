@@ -549,5 +549,5 @@ def test_all_four_day_six_seven_tools_are_registered():
         "get_reservation_by_phone",
         "find_available_tables",
         "save_reservation",
-        "send_whatsapp_message",
     } <= tool_names
+    assert "send_whatsapp_message" not in tool_names

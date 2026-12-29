@@ -93,7 +93,9 @@ def build_graph(llm: Any | None = None, checkpointer: Any | None = None):
                     "requires_approval": False,
                 }
 
-            _, validation_error = validate_tool_call(call["name"], call.get("args", {}))
+            sanitized_args, validation_error = validate_tool_call(
+                call["name"], call.get("args", {})
+            )
             if validation_error is not None:
                 return {
                     "messages": [
@@ -112,6 +114,7 @@ def build_graph(llm: Any | None = None, checkpointer: Any | None = None):
                     "pending_reservation": None,
                     "requires_approval": False,
                 }
+            call["args"] = sanitized_args
 
         # 2. Check sensitive booking rules (>10 guests, private area, deposit).
         for call in calls:
@@ -215,6 +218,12 @@ def build_graph(llm: Any | None = None, checkpointer: Any | None = None):
     def run_tools(state: AgentState) -> dict[str, Any]:
         last = state["messages"][-1]
         calls = list(getattr(last, "tool_calls", []) or [])
+        for call in calls:
+            sanitized_args, validation_error = validate_tool_call(
+                call["name"], call.get("args", {})
+            )
+            if validation_error is None:
+                call["args"] = sanitized_args
         executed = list(state.get("executed_tool_call_ids") or [])
 
         if state.get("approved") and state.get("approval_status") == "approved":

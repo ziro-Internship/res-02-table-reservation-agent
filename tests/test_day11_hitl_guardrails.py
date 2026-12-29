@@ -273,26 +273,26 @@ def test_invalid_reservation_and_invalid_phone_never_reach_tools(tmp_path, monke
     assert res_copy.read_text(encoding="utf-8") == before_text
     assert "positive integer" in out["messages"][-2].content.lower()
 
-    # Invalid phone never reaches send_whatsapp_message
-    wa_llm = ScriptedToolLLM(
+    # Invalid phone never reaches get_reservation_by_phone
+    phone_llm = ScriptedToolLLM(
         [
             AIMessage(
                 content="",
                 tool_calls=[
                     {
-                        "name": "send_whatsapp_message",
-                        "args": {"to_phone": "invalid-phone", "message_body": "Hi"},
-                        "id": "call_bad_wa",
+                        "name": "get_reservation_by_phone",
+                        "args": {"phone_number": "invalid-phone"},
+                        "id": "call_bad_phone",
                     }
                 ],
             ),
             AIMessage(content="Please provide a valid E.164 phone number."),
         ]
     )
-    wa_graph = build_graph(wa_llm)
-    wa_out = wa_graph.invoke(
-        {"messages": [HumanMessage(content="Message me")]},
-        {"configurable": {"thread_id": "guardrail-bad-wa"}},
+    phone_graph = build_graph(phone_llm)
+    phone_out = phone_graph.invoke(
+        {"messages": [HumanMessage(content="Check my booking")]},
+        {"configurable": {"thread_id": "guardrail-bad-phone"}},
     )
-    assert not wa_out.get("pending_action")
-    assert "e.164" in wa_out["messages"][-2].content.lower()
+    assert not phone_out.get("pending_action")
+    assert "e.164" in phone_out["messages"][-2].content.lower()

@@ -1,9 +1,11 @@
-"""Web Chat channel adapter bridging FastAPI requests to LangGraph (Day 12)."""
+"""Web Chat channel adapter bridging FastAPI requests to LangGraph (Day 12, Phase 16)."""
 
+from datetime import datetime
+import json
 import re
 from typing import Any
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app.observability import build_traced_config
 
@@ -12,6 +14,10 @@ SAFE_FALLBACK_REPLY = (
     "I received your message, but could not generate a response right now. "
     "Please try again."
 )
+SAFE_ERROR_REPLY = (
+    "I'm sorry, I couldn't complete your request due to a temporary system issue. "
+    "Please try again shortly."
+)
 PENDING_APPROVAL_REPLY = (
     "Your request requires restaurant manager approval before it can be finalized. "
     "It has been held for review and is not yet confirmed."
@@ -19,15 +25,136 @@ PENDING_APPROVAL_REPLY = (
 
 
 def normalize_sender_id(sender_id: str) -> str:
-    """Validate and normalize a channel sender identifier for thread mapping."""
+    """Validate and normalize a channel sender or thread identifier."""
     if not isinstance(sender_id, str):
         raise ValueError("sender_id must be a non-empty string.")
     cleaned = sender_id.strip()
     if not cleaned or not SENDER_ID_PATTERN.fullmatch(cleaned):
         raise ValueError(
-            "sender_id must be 1-100 characters using letters, numbers, or _ . : + -."
+            "Identifier must be 1-100 characters using letters, numbers, or _ . : + -."
         )
     return cleaned
+
+
+def _current_turn_tool_status(messages: list[Any]) -> str | None:
+    """Return 'error' or 'rejected' if the latest turn's ToolMessages failed."""
+    last_human_idx = -1
+    for idx in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[idx], HumanMessage):
+            last_human_idx = idx
+            break
+
+    saw_rejected = False
+    saw_confirmed = False
+    for msg in messages[last_human_idx + 1 :]:
+        if isinstance(msg, ToolMessage):
+            try:
+                payload = (
+                    json.loads(msg.content)
+                    if isinstance(msg.content, str)
+                    else msg.content
+                )
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            if payload.get("status") == "error":
+                return "error"
+            if payload.get("status") == "rejected":
+                saw_rejected = True
+            elif payload.get("success") is True:
+                saw_confirmed = True
+
+    if saw_rejected and not saw_confirmed:
+        return "rejected"
+    return None
+
+
+def format_manager_rejection_reply(feedback: str | None = None) -> str:
+    """Return an unambiguous customer-facing message for a manager-rejected booking."""
+    base = (
+        "The restaurant manager rejected this reservation request, "
+        "so your reservation was not confirmed."
+    )
+    if isinstance(feedback, str) and feedback.strip():
+        return f"{base} Reason: {feedback.strip()}"
+    return base
+
+
+def _format_booking_time(raw_time: Any) -> str:
+    if not isinstance(raw_time, str) or not raw_time.strip():
+        return "the requested date and time"
+    text = raw_time.strip()
+    try:
+        dt = datetime.fromisoformat(text)
+        return dt.strftime("%Y-%m-%d at %H:%M")
+    except ValueError:
+        return text
+
+
+def _extract_approved_reservation_reply(
+    out: dict[str, Any],
+    messages: list[Any],
+) -> str | None:
+    """Build a deterministic confirmation when an approved save_reservation succeeds."""
+    if out.get("approval_status") != "approved":
+        return None
+
+    last_human_idx = -1
+    for idx in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[idx], HumanMessage):
+            last_human_idx = idx
+            break
+
+    turn_messages = messages[last_human_idx + 1 :]
+    calls_by_id: dict[str, dict[str, Any]] = {}
+    for msg in turn_messages:
+        if isinstance(msg, AIMessage):
+            for call in getattr(msg, "tool_calls", None) or []:
+                call_id = call.get("id")
+                if isinstance(call_id, str) and call_id:
+                    calls_by_id[call_id] = call
+
+    for msg in reversed(turn_messages):
+        if not isinstance(msg, ToolMessage):
+            continue
+        call = calls_by_id.get(getattr(msg, "tool_call_id", "") or "")
+        if not call or call.get("name") != "save_reservation":
+            continue
+        try:
+            payload = (
+                json.loads(msg.content)
+                if isinstance(msg.content, str)
+                else msg.content
+            )
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        if payload.get("success") is not True:
+            continue
+        if payload.get("status") not in {"confirmed", "updated"}:
+            continue
+
+        args = call.get("args") if isinstance(call.get("args"), dict) else {}
+        guest_name = str(args.get("guest_name") or "Guest").strip() or "Guest"
+        party_size = args.get("party_size")
+        booking_time_str = _format_booking_time(args.get("booking_time"))
+        table_id = payload.get("table_id") or args.get("table_id")
+        reservation_id = payload.get("reservation_id")
+
+        party_text = f"party of {party_size}" if party_size is not None else "your party"
+        reply = (
+            f"Your reservation has been approved by the restaurant manager and is now confirmed "
+            f"for {guest_name} ({party_text}) on {booking_time_str}"
+        )
+        if table_id:
+            reply += f" at table {table_id}"
+        if reservation_id:
+            reply += f" (Reservation ID: {reservation_id})"
+        return f"{reply}."
+
+    return None
 
 
 def extract_assistant_response(
@@ -44,14 +171,36 @@ def extract_assistant_response(
         return PENDING_APPROVAL_REPLY, "pending_approval", pending_action
 
     messages = out.get("messages")
+    tool_status = (
+        _current_turn_tool_status(messages) if isinstance(messages, list) else None
+    )
+    if tool_status is not None:
+        result_status = tool_status
+    else:
+        result_status = "success"
+
+    if tool_status == "rejected" and out.get("approval_status") == "rejected":
+        return (
+            format_manager_rejection_reply(out.get("manager_feedback")),
+            "rejected",
+            None,
+        )
+
+    if result_status == "success" and isinstance(messages, list):
+        approved_reply = _extract_approved_reservation_reply(out, messages)
+        if approved_reply is not None:
+            return approved_reply, "success", None
+
     if isinstance(messages, list):
         for msg in reversed(messages):
             if isinstance(msg, AIMessage):
                 content = msg.content if isinstance(msg.content, str) else str(msg.content or "")
                 if content.strip():
-                    return content.strip(), "success", None
+                    return content.strip(), result_status, None
 
-    return SAFE_FALLBACK_REPLY, "success", None
+    if result_status == "error":
+        return SAFE_ERROR_REPLY, "error", None
+    return SAFE_FALLBACK_REPLY, result_status, None
 
 
 async def handle_webchat_message(
@@ -59,14 +208,18 @@ async def handle_webchat_message(
     *,
     sender_id: str,
     message: str,
+    thread_id: str | None = None,
 ) -> dict[str, Any]:
-    """Invoke the compiled LangGraph workflow asynchronously for a single sender."""
+    """Invoke the compiled LangGraph workflow asynchronously for a single session."""
     normalized_sender = normalize_sender_id(sender_id)
+    normalized_thread = (
+        normalize_sender_id(thread_id) if thread_id is not None else normalized_sender
+    )
     config, _ = build_traced_config(
-        thread_id=normalized_sender,
+        thread_id=normalized_thread,
         tags=["webchat"],
-        session_id=normalized_sender,
-        metadata={"channel": "webchat"},
+        session_id=normalized_thread,
+        metadata={"channel": "webchat", "sender_id": normalized_sender},
     )
     out = await graph.ainvoke(
         {"messages": [HumanMessage(content=message)]},
@@ -75,7 +228,7 @@ async def handle_webchat_message(
     response_text, status, pending_action = extract_assistant_response(out)
     return {
         "sender_id": normalized_sender,
-        "thread_id": normalized_sender,
+        "thread_id": normalized_thread,
         "response": response_text,
         "reply": response_text,
         "status": status,

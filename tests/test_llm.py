@@ -105,8 +105,8 @@ def test_openai_model_binds_registered_tools_without_making_api_call(
     assert {
         "find_available_tables",
         "save_reservation",
-        "send_whatsapp_message",
     } <= bound_tool_names
+    assert "send_whatsapp_message" not in bound_tool_names
 
 
 def test_get_bound_llm_binds_core_tools_and_preserves_existing_registry():
@@ -118,9 +118,9 @@ def test_get_bound_llm_binds_core_tools_and_preserves_existing_registry():
     assert {
         "find_available_tables",
         "save_reservation",
-        "send_whatsapp_message",
         "get_reservation_by_phone",
     } <= tool_names
+    assert "send_whatsapp_message" not in tool_names
     assert {item.name for item in TOOLS} <= tool_names
 
 
@@ -183,7 +183,7 @@ def test_graph_supplies_dynamic_system_prompt_and_surfaces_tool_failure():
     assert "manager approval" in system_content
     assert "guest_phone" in output["messages"][-2].content
     assert "could not complete" in output["messages"][-1].content
-    assert "send_whatsapp_message" in {item.name for item in model.bound_tools}
+    assert "send_whatsapp_message" not in {item.name for item in model.bound_tools}
 
 
 def test_tool_argument_validation_remains_deterministic():

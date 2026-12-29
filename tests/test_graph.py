@@ -130,8 +130,9 @@ def test_required_reservation_tools_are_registered():
         "find_available_tables",
         "save_reservation",
         "get_reservation_by_phone",
-        "send_whatsapp_message",
+        "search_restaurant_knowledge",
     }.issubset(names)
+    assert "send_whatsapp_message" not in names
 
 
 def test_complete_workflow_single_tool_cycle():
@@ -254,26 +255,26 @@ def test_large_group_save_reservation_requires_manager_approval(tmp_path, monkey
     assert out["pending_reservation"]["party_size"] == 12
 
 
-def test_whatsapp_confirmation_stops_for_approval_gate():
+def test_outbound_message_stops_for_approval_gate():
     fake_llm = ScriptedLLM(
         [
             AIMessage(
                 content="",
                 tool_calls=[
                     {
-                        "name": "send_whatsapp_message",
+                        "name": "send_message",
                         "args": {
-                            "to_phone": "+1-555-0199",
-                            "message_body": "Your table is confirmed!",
+                            "to": "Asha",
+                            "text": "Your table is confirmed!",
                         },
-                        "id": "call_wa",
+                        "id": "call_msg",
                     }
                 ],
             )
         ]
     )
     graph = build_graph(fake_llm)
-    out = run(graph, "safety-wa", "Send me a confirmation.")
+    out = run(graph, "safety-msg", "Send me a confirmation.")
 
-    assert out["pending_action"]["name"] == "send_whatsapp_message"
+    assert out["pending_action"]["name"] == "send_message"
     assert not any(isinstance(m, ToolMessage) for m in out["messages"])
