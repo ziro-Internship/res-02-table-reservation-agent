@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 
+from app.config import ClientConfigurationError, get_client_config
+
 CONFIG_FILE = Path(__file__).resolve().parents[1] / "config" / "client.yaml"
 KNOWLEDGE_POLICIES_FILE = (
     Path(__file__).resolve().parents[1] / "knowledge" / "restaurant_policies.md"
@@ -132,6 +134,20 @@ def validate_reservation_datetime(
     now: datetime | None = None,
 ) -> tuple[datetime | None, str | None]:
     """Validate booking date/time against future-only and configured operating hours."""
+    if config_path is None and policies_path is None:
+        try:
+            cfg = get_client_config()
+            # Use centralized ClientConfig when no explicit legacy test paths are passed.
+            return _validate_with_client_config(
+                cfg,
+                booking_time=booking_time,
+                reservation_date=reservation_date,
+                reservation_time=reservation_time,
+                now=now,
+            )
+        except ClientConfigurationError as exc:
+            return None, str(exc)
+
     hours_info, hours_error = load_operating_hours(
         config_path=config_path, policies_path=policies_path
     )
@@ -188,6 +204,58 @@ def validate_reservation_datetime(
     return local_dt, None
 
 
+def _validate_with_client_config(
+    cfg: Any,
+    *,
+    booking_time: str | None = None,
+    reservation_date: str | None = None,
+    reservation_time: str | None = None,
+    now: datetime | None = None,
+) -> tuple[datetime | None, str | None]:
+    tz = cfg.timezone
+    if booking_time is not None:
+        if not isinstance(booking_time, str) or not booking_time.strip():
+            return None, "booking_time must be a valid ISO 8601 timestamp."
+        normalized = booking_time.strip()
+        if normalized.endswith("Z"):
+            normalized = normalized[:-1] + "+00:00"
+        try:
+            parsed = datetime.fromisoformat(normalized)
+        except ValueError:
+            return None, "booking_time must be a valid ISO 8601 timestamp."
+        local_dt = parsed.replace(tzinfo=tz) if parsed.utcoffset() is None else parsed.astimezone(tz)
+    else:
+        if not isinstance(reservation_date, str) or not DATE_PATTERN.fullmatch(
+            reservation_date.strip()
+        ):
+            return None, "reservation_date must use YYYY-MM-DD format."
+        if not isinstance(reservation_time, str) or not TIME_PATTERN.fullmatch(
+            reservation_time.strip()
+        ):
+            return None, "reservation_time must use HH:MM format."
+        try:
+            parsed_date = date.fromisoformat(reservation_date.strip())
+            parsed_time = time.fromisoformat(reservation_time.strip())
+        except ValueError:
+            return None, "reservation_date or reservation_time is not valid."
+        local_dt = datetime.combine(parsed_date, parsed_time, tzinfo=tz)
+
+    reference_now = (
+        now.astimezone(tz)
+        if now and now.utcoffset()
+        else (now.replace(tzinfo=tz) if now else datetime.now(tz))
+    )
+    if local_dt < reference_now:
+        return None, "That reservation date has already passed (cannot be in the past). Please choose a future date."
+
+    from app.tools.reservation_tools import _validate_within_operating_hours
+
+    hours_ok, hours_err = _validate_within_operating_hours(local_dt, cfg)
+    if not hours_ok:
+        return None, hours_err
+    return local_dt, None
+
+
 def evaluate_approval_requirement(
     tool_name: str,
     args: dict[str, Any],
@@ -203,10 +271,11 @@ def evaluate_approval_requirement(
     if action not in {"create", "update"}:
         return False, None
 
+    threshold = get_client_config().booking_rules.large_party_threshold
     reasons: list[str] = []
     party_size = args.get("party_size")
-    if type(party_size) is int and party_size > 10:
-        reasons.append(f"party size ({party_size}) exceeds 10 guests")
+    if type(party_size) is int and party_size > threshold:
+        reasons.append(f"party size ({party_size}) exceeds {threshold} guests")
 
     special_requests = str(args.get("special_requests") or "").casefold()
     if "private" in special_requests:

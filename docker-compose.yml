@@ -24,6 +24,7 @@ services:
       - .env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-res_user}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-res_agent}
+      CLIENT_CONFIG_PATH: ${CLIENT_CONFIG_PATH:-config/client.yaml}
     volumes:
       - ./config:/app/config:ro
       - ./data:/app/data:ro

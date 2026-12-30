@@ -38,12 +38,12 @@ def should_continue(state: AgentState) -> str:
 def make_call_model(llm: Any | None = None):
     """Build the agent node using the tool-bound LLM and dynamic system prompt."""
     model = get_bound_llm(llm)
-    prompt = build_system_prompt()
 
     def call_model(state: AgentState) -> dict[str, list[AIMessage]]:
         """Invoke the LLM with formatted system context and message history."""
         messages = state.get("messages", [])
         try:
+            prompt = build_system_prompt()
             formatted = prompt.format_messages(messages=messages)
             reply = model.invoke(formatted)
         except Exception:

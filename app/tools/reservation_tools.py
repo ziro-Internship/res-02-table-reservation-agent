@@ -7,15 +7,19 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from app.config import ClientConfig, get_client_config
+
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RESERVATIONS_CSV = DATA_DIR / "reservations.csv"
 TABLES_CSV = DATA_DIR / "tables.csv"
+_DEFAULT_RESERVATIONS_CSV = RESERVATIONS_CSV
+_DEFAULT_TABLES_CSV = TABLES_CSV
 
 INDIA_TIMEZONE = timezone(timedelta(hours=5, minutes=30), name="Asia/Kolkata")
 SLOT_DURATION = timedelta(minutes=90)
 OPENING_TIME = time(11, 0)
 CLOSING_TIME = time(23, 0)
-ALLOWED_SECTIONS = ("indoor", "outdoor", "AC", "family")
+ALLOWED_SECTIONS = ("indoor", "outdoor", "AC", "family", "private_dining")
 ALLOWED_STATUSES = ("confirmed", "cancelled", "pending_approval")
 PHONE_NUMBER_PATTERN = re.compile(r"^\+?[0-9\s().-]+$")
 DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -62,10 +66,63 @@ def _parse_aware_datetime(value: str) -> datetime:
     return parsed
 
 
-def _parse_tables(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
+def _active_tables_csv(cfg: ClientConfig) -> Path:
+    return TABLES_CSV if TABLES_CSV != _DEFAULT_TABLES_CSV else cfg.tables_csv
+
+
+def _active_reservations_csv(cfg: ClientConfig) -> Path:
+    return (
+        RESERVATIONS_CSV
+        if RESERVATIONS_CSV != _DEFAULT_RESERVATIONS_CSV
+        else cfg.reservations_csv
+    )
+
+
+def _validate_within_operating_hours(
+    local_dt: datetime, cfg: ClientConfig
+) -> tuple[bool, str | None]:
+    """Check that local_dt + slot_duration fits inside configured weekday hours."""
+    slot_duration = cfg.slot_duration
+
+    def _fits_shift(shift_date: date) -> bool:
+        hours = cfg.hours_for_date(shift_date)
+        if hours is None:
+            return False
+        opening_dt = datetime.combine(shift_date, hours.open_time, tzinfo=cfg.timezone)
+        close_date = shift_date + timedelta(days=1) if hours.is_overnight else shift_date
+        closing_dt = datetime.combine(close_date, hours.close_time, tzinfo=cfg.timezone)
+        return opening_dt <= local_dt and local_dt + slot_duration <= closing_dt
+
+    if _fits_shift(local_dt.date()):
+        return True, None
+
+    prev_date = local_dt.date() - timedelta(days=1)
+    prev_hours = cfg.hours_for_date(prev_date)
+    if prev_hours is not None and prev_hours.is_overnight and _fits_shift(prev_date):
+        return True, None
+
+    today_hours = cfg.hours_for_date(local_dt.date())
+    if today_hours is None:
+        return False, f"{cfg.restaurant_name} is closed on {local_dt.strftime('%A')}."
+    return (
+        False,
+        f"Reservations must start at or after {today_hours.open_time.strftime('%H:%M')} "
+        f"and finish by {today_hours.close_time.strftime('%H:%M')} ({cfg.timezone_name}).",
+    )
+
+
+def _parse_tables(
+    rows: list[dict[str, str]],
+    allowed_sections: tuple[str, ...] | None = None,
+) -> list[dict[str, Any]]:
     tables: list[dict[str, Any]] = []
     seen_table_ids: set[str] = set()
-    sections = {section.casefold(): section for section in ALLOWED_SECTIONS}
+    active_sections = (
+        allowed_sections
+        if allowed_sections is not None
+        else get_client_config().booking_rules.sections
+    )
+    sections = {section.casefold(): section for section in active_sections}
 
     for row_number, row in enumerate(rows, start=2):
         table_id = row["table_id"].strip()
@@ -86,7 +143,11 @@ def _parse_tables(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
         if section is None:
             raise ValueError(f"tables.csv has an invalid section at line {row_number}.")
 
-        active_value = row["is_active"].strip().casefold()
+        raw_active = row.get("is_active")
+        if raw_active is None or not raw_active.strip():
+            active_value = "true"
+        else:
+            active_value = raw_active.strip().casefold()
         if active_value not in {"true", "false"}:
             raise ValueError(f"tables.csv has an invalid is_active value at line {row_number}.")
 
@@ -117,9 +178,10 @@ def get_reservation_by_phone(phone_number: str) -> dict[str, Any]:
     if is_database_configured():
         return pg_get_reservation_by_phone(normalized_phone)
 
+    cfg = get_client_config()
     try:
         rows = _read_csv(
-            RESERVATIONS_CSV,
+            _active_reservations_csv(cfg),
             {
                 "reservation_id",
                 "guest_phone",
@@ -140,9 +202,10 @@ def get_reservation_by_phone(phone_number: str) -> dict[str, Any]:
     warnings: list[str] = []
     table_sections: dict[str, str] = {}
     try:
-        table_rows = _read_csv(TABLES_CSV, {"table_id", "capacity", "section", "is_active"})
+        table_rows = _read_csv(_active_tables_csv(cfg), {"table_id", "capacity", "section"})
         table_sections = {
-            table["table_id"]: table["section"] for table in _parse_tables(table_rows)
+            table["table_id"]: table["section"]
+            for table in _parse_tables(table_rows, cfg.booking_rules.sections)
         }
     except (OSError, UnicodeError, csv.Error, ValueError) as exc:
         warnings.append(f"Seating sections could not be loaded: {exc}")
@@ -173,7 +236,7 @@ def get_reservation_by_phone(phone_number: str) -> dict[str, Any]:
             warnings.append(f"Reservation row {row_number} is invalid: {exc}.")
             continue
 
-        local_booking_datetime = booking_datetime.astimezone(INDIA_TIMEZONE)
+        local_booking_datetime = booking_datetime.astimezone(cfg.timezone)
         reservation = {
             "reservation_id": reservation_id,
             "guest_phone": row["guest_phone"].strip(),
@@ -205,8 +268,11 @@ def get_reservation_by_phone(phone_number: str) -> dict[str, Any]:
 
 
 def _parse_request_datetime(
-    reservation_date: str, reservation_time: str
+    reservation_date: str,
+    reservation_time: str,
+    cfg: ClientConfig | None = None,
 ) -> tuple[datetime | None, str | None]:
+    active_cfg = cfg or get_client_config()
     if not isinstance(reservation_date, str) or not DATE_PATTERN.fullmatch(reservation_date):
         return None, "reservation_date must use YYYY-MM-DD format."
     try:
@@ -221,13 +287,14 @@ def _parse_request_datetime(
     except ValueError:
         return None, "reservation_time is not a valid time."
 
-    booking_datetime = datetime.combine(parsed_date, parsed_time).replace(tzinfo=INDIA_TIMEZONE)
-    if booking_datetime < datetime.now(INDIA_TIMEZONE):
+    booking_datetime = datetime.combine(parsed_date, parsed_time).replace(
+        tzinfo=active_cfg.timezone
+    )
+    if booking_datetime < datetime.now(active_cfg.timezone):
         return None, "The requested reservation date and time must be in the future."
-    if parsed_time < OPENING_TIME or booking_datetime + SLOT_DURATION > datetime.combine(
-        parsed_date, CLOSING_TIME, tzinfo=INDIA_TIMEZONE
-    ):
-        return None, "Reservations must start at or after 11:00 and finish by 23:00."
+    hours_ok, hours_err = _validate_within_operating_hours(booking_datetime, active_cfg)
+    if not hours_ok:
+        return None, hours_err
     return booking_datetime, None
 
 
@@ -257,6 +324,14 @@ def _confirmed_bookings_by_table(
     return bookings
 
 
+def compute_slot_end(
+    booking_datetime: datetime, cfg: ClientConfig | None = None
+) -> datetime:
+    """Return the reservation end timestamp before applying the turnaround buffer."""
+    active_cfg = cfg or get_client_config()
+    return booking_datetime + active_cfg.slot_duration
+
+
 def find_available_tables(
     party_size: int,
     reservation_date: str,
@@ -272,8 +347,9 @@ def find_available_tables(
             "reason": "party_size must be a positive integer.",
         }
 
+    cfg = get_client_config()
     booking_datetime, date_time_error = _parse_request_datetime(
-        reservation_date, reservation_time
+        reservation_date, reservation_time, cfg
     )
     if date_time_error is not None:
         return {
@@ -283,6 +359,8 @@ def find_available_tables(
             "reason": date_time_error,
         }
 
+    allowed_sections = cfg.booking_rules.sections
+    allowed_sections_text = ", ".join(allowed_sections)
     requested_section: str | None = None
     if section is not None:
         if not isinstance(section, str):
@@ -290,16 +368,16 @@ def find_available_tables(
                 "ok": False,
                 "available": False,
                 "tables": [],
-                "reason": "section must be one of indoor, outdoor, AC, or family.",
+                "reason": f"section must be one of: {allowed_sections_text}.",
             }
-        section_values = {value.casefold(): value for value in ALLOWED_SECTIONS}
+        section_values = {value.casefold(): value for value in allowed_sections}
         requested_section = section_values.get(section.strip().casefold())
         if requested_section is None:
             return {
                 "ok": False,
                 "available": False,
                 "tables": [],
-                "reason": "section must be one of indoor, outdoor, AC, or family.",
+                "reason": f"Unsupported section '{section}'. Supported sections for {cfg.restaurant_name}: {allowed_sections_text}.",
             }
 
     from app.db import is_database_configured, pg_find_available_tables
@@ -311,10 +389,10 @@ def find_available_tables(
         )
 
     try:
-        table_rows = _read_csv(TABLES_CSV, {"table_id", "capacity", "section", "is_active"})
-        tables = _parse_tables(table_rows)
+        table_rows = _read_csv(_active_tables_csv(cfg), {"table_id", "capacity", "section"})
+        tables = _parse_tables(table_rows, allowed_sections)
         reservation_rows = _read_csv(
-            RESERVATIONS_CSV, {"booking_time", "table_id", "status"}
+            _active_reservations_csv(cfg), {"booking_time", "table_id", "status"}
         )
         bookings = _confirmed_bookings_by_table(
             reservation_rows, {table["table_id"] for table in tables}
@@ -328,7 +406,9 @@ def find_available_tables(
         }
 
     assert booking_datetime is not None
-    requested_end = booking_datetime + SLOT_DURATION
+    slot_end = booking_datetime + cfg.slot_duration
+    block_duration = cfg.total_block_duration
+    requested_block_end = booking_datetime + block_duration
     available_tables: list[dict[str, Any]] = []
     for table in tables:
         if not table["is_active"] or table["capacity"] < party_size:
@@ -337,8 +417,8 @@ def find_available_tables(
             continue
 
         overlaps = any(
-            booking_datetime < existing_start + SLOT_DURATION
-            and existing_start < requested_end
+            booking_datetime < existing_start + block_duration
+            and existing_start < requested_block_end
             for existing_start in bookings.get(table["table_id"], [])
         )
         if not overlaps:

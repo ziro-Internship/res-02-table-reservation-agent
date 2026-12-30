@@ -16,6 +16,7 @@ from typing import Any, Generator
 from langchain_core.tools import tool
 from pydantic import StrictInt
 
+from app.config import get_client_config
 from app.tools import reservation_tools as read_tools
 
 RESERVATION_COLUMNS = [
@@ -62,7 +63,7 @@ def trusted_manager_approval(approved_by: str) -> Generator[None, None, None]:
 
     approval = _ManagerApproval(
         approved_by=manager_id,
-        approved_at=datetime.now(read_tools.INDIA_TIMEZONE).isoformat(timespec="seconds"),
+        approved_at=datetime.now(get_client_config().timezone).isoformat(timespec="seconds"),
     )
     token = _MANAGER_APPROVAL.set(approval)
     try:
@@ -180,8 +181,9 @@ def _validate_special_requests(special_requests: str | None) -> str | None:
 
 def _requires_approval(party_size: int, special_requests: str) -> bool:
     request_text = special_requests.casefold()
+    threshold = get_client_config().booking_rules.large_party_threshold
     return (
-        party_size > 10
+        party_size > threshold
         or "private" in request_text
         or "deposit" in request_text
         or "advance payment" in request_text
@@ -201,28 +203,26 @@ def _normalize_booking_time(
             "booking_time must be an ISO 8601 timestamp with timezone."
         ) from exc
 
-    local_time = parsed.astimezone(read_tools.INDIA_TIMEZONE)
-    if require_future and local_time < datetime.now(read_tools.INDIA_TIMEZONE):
+    cfg = get_client_config()
+    local_time = parsed.astimezone(cfg.timezone)
+    if require_future and local_time < datetime.now(cfg.timezone):
         raise _RejectedAction("booking_time must be in the future.")
 
-    opening = datetime.combine(
-        local_time.date(), read_tools.OPENING_TIME, tzinfo=read_tools.INDIA_TIMEZONE
-    )
-    closing = datetime.combine(
-        local_time.date(), read_tools.CLOSING_TIME, tzinfo=read_tools.INDIA_TIMEZONE
-    )
-    if local_time < opening or local_time + read_tools.SLOT_DURATION > closing:
-        raise _RejectedAction("Reservations must start at or after 11:00 and finish by 23:00.")
+    hours_ok, hours_err = read_tools._validate_within_operating_hours(local_time, cfg)
+    if not hours_ok:
+        raise _RejectedAction(hours_err or "Requested time is outside operating hours.")
     return local_time, local_time.isoformat()
 
 
 def _load_reservation_state(
     reservations_path: Path,
 ) -> tuple[list[dict[str, str]], dict[str, dict[str, Any]]]:
+    cfg = get_client_config()
     tables = read_tools._parse_tables(
         read_tools._read_csv(
-            read_tools.TABLES_CSV, {"table_id", "capacity", "section", "is_active"}
-        )
+            read_tools._active_tables_csv(cfg), {"table_id", "capacity", "section"}
+        ),
+        cfg.booking_rules.sections,
     )
     table_map = {table["table_id"]: table for table in tables}
     rows = read_tools._read_csv(reservations_path, set(RESERVATION_COLUMNS))
@@ -289,10 +289,11 @@ def _load_reservation_state(
     confirmed_by_table = read_tools._confirmed_bookings_by_table(
         rows, set(table_map)
     )
+    slot_duration = get_client_config().slot_duration
     for starts in confirmed_by_table.values():
         starts.sort()
         for earlier, later in zip(starts, starts[1:]):
-            if later < earlier + read_tools.SLOT_DURATION:
+            if later < earlier + slot_duration:
                 raise ValueError("reservations.csv contains overlapping confirmed bookings.")
     return rows, table_map
 
@@ -324,9 +325,10 @@ def _is_overlapping(
         row for row in rows if row["reservation_id"] != excluding_reservation_id
     ]
     bookings = read_tools._confirmed_bookings_by_table(other_rows, set(table_map))
-    candidate_end = candidate_start + read_tools.SLOT_DURATION
+    block_duration = get_client_config().total_block_duration
+    candidate_end = candidate_start + block_duration
     return any(
-        candidate_start < existing_start + read_tools.SLOT_DURATION
+        candidate_start < existing_start + block_duration
         and existing_start < candidate_end
         for existing_start in bookings.get(table_id, [])
     )
@@ -579,6 +581,8 @@ def save_reservation(
 
     from app.db import is_database_configured, pg_save_reservation
 
+    cfg = get_client_config()
+    now_dt = datetime.now(cfg.timezone)
     if is_database_configured():
         return pg_save_reservation(
             action=action,
@@ -590,7 +594,7 @@ def save_reservation(
             table_id=table_id,
             reservation_id=reservation_id,
             special_requests=special_requests,
-            now_dt=datetime.now(read_tools.INDIA_TIMEZONE),
+            now_dt=now_dt,
             approval_context=_MANAGER_APPROVAL.get(),
             requires_approval_fn=_requires_approval,
             normalize_booking_time_fn=_normalize_booking_time,
@@ -599,8 +603,8 @@ def save_reservation(
             validate_table_id_fn=_validate_table_id,
         )
 
-    reservations_path = read_tools.RESERVATIONS_CSV
-    now = datetime.now(read_tools.INDIA_TIMEZONE).isoformat(timespec="seconds")
+    reservations_path = read_tools._active_reservations_csv(cfg)
+    now = now_dt.isoformat(timespec="seconds")
     try:
         with _exclusive_reservation_lock(reservations_path):
             rows, table_map = _load_reservation_state(reservations_path)

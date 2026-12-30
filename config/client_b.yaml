@@ -1,0 +1,51 @@
+# Client B — Bonsai Sushi
+# Switch to this profile with CLIENT_CONFIG_PATH=config/client_b.yaml.
+# Never store API keys, database passwords, or bot tokens in this file.
+
+restaurant:
+  name: "Bonsai Sushi"
+  cuisine: "Japanese"
+  timezone: "Asia/Kolkata"
+  language: "en"
+  currency: "INR"
+  manager_contact:
+    phone: "+919000000002"
+    email: "manager@bonsaisushi.example"
+
+booking_rules:
+  slot_duration_minutes: 60
+  buffer_minutes: 10
+  large_party_threshold: 6
+  sections:
+    - bar
+    - indoor
+
+opening_hours:
+  monday:
+    open: "11:00"
+    close: "22:00"
+  tuesday:
+    open: "11:00"
+    close: "22:00"
+  wednesday:
+    open: "11:00"
+    close: "22:00"
+  thursday:
+    open: "11:00"
+    close: "22:00"
+  friday:
+    open: "11:00"
+    close: "22:00"
+  saturday:
+    open: "11:00"
+    close: "22:00"
+  sunday:
+    open: "11:00"
+    close: "22:00"
+
+data:
+  tables_csv: "data/tables_b.csv"
+  reservations_csv: "data/reservations.csv"
+
+needs_approval:
+  - send_message

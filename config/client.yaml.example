@@ -1,0 +1,53 @@
+# Example Client Configuration Template for RES-02 Table Reservation Agent
+# Copy this file to config/client.yaml (or another path referenced by CLIENT_CONFIG_PATH)
+# and fill in your restaurant's details.
+# IMPORTANT: Never place API keys, database passwords, or bot tokens in this file.
+
+restaurant:
+  name: "Your Restaurant Name"
+  cuisine: "Your Cuisine Type"
+  timezone: "Asia/Kolkata"          # Valid IANA timezone (e.g., Asia/Kolkata, America/New_York)
+  language: "en"
+  currency: "INR"
+  manager_contact:
+    phone: "+919000000000"          # Synthetic/business manager contact phone
+    email: "manager@example.com"    # Manager notification email
+
+booking_rules:
+  slot_duration_minutes: 90         # Standard dining duration per reservation
+  buffer_minutes: 15                # Turnaround/cleaning buffer after each reservation
+  large_party_threshold: 10         # Parties > this number require manager approval
+  sections:
+    - AC
+    - outdoor
+    - family
+    - private_dining
+
+opening_hours:                      # 24-hour HH:MM format; set a day to null if closed
+  monday:
+    open: "12:00"
+    close: "23:00"
+  tuesday:
+    open: "12:00"
+    close: "23:00"
+  wednesday:
+    open: "12:00"
+    close: "23:00"
+  thursday:
+    open: "12:00"
+    close: "23:00"
+  friday:
+    open: "12:00"
+    close: "23:00"
+  saturday:
+    open: "12:00"
+    close: "23:00"
+  sunday:
+    open: "12:00"
+    close: "23:00"
+
+data:
+  tables_csv: "data/tables.csv"     # Path relative to repository root
+
+needs_approval:
+  - send_message

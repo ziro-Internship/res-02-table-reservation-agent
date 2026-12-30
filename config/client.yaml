@@ -1,11 +1,54 @@
-# Day 17: everything that changes from one business to the next lives here, not in code.
-client_name: Demo Client
-business_type: <e.g. college, restaurant, hostel, clinic>
-city: Hyderabad
-language: en
-timezone: Asia/Kolkata
-contact_hours: "09:00-21:00"
-currency: INR
-# Actions that always need a human "yes" first
+# Client A — Trattoria Bella
+# Active default client profile (selected via CLIENT_CONFIG_PATH=config/client.yaml).
+# Never store API keys, database passwords, or bot tokens in this file.
+
+restaurant:
+  name: "Trattoria Bella"
+  cuisine: "Italian"
+  timezone: "Asia/Kolkata"
+  language: "en"
+  currency: "INR"
+  manager_contact:
+    phone: "+919000000001"
+    email: "manager@trattoriabella.example"
+
+booking_rules:
+  slot_duration_minutes: 90
+  buffer_minutes: 15
+  large_party_threshold: 10
+  sections:
+    - AC
+    - outdoor
+    - family
+    - private_dining
+    - indoor
+
+opening_hours:
+  monday:
+    open: "12:00"
+    close: "23:00"
+  tuesday:
+    open: "12:00"
+    close: "23:00"
+  wednesday:
+    open: "12:00"
+    close: "23:00"
+  thursday:
+    open: "12:00"
+    close: "23:00"
+  friday:
+    open: "12:00"
+    close: "23:00"
+  saturday:
+    open: "12:00"
+    close: "23:00"
+  sunday:
+    open: "12:00"
+    close: "23:00"
+
+data:
+  tables_csv: "data/tables.csv"
+  reservations_csv: "data/reservations.csv"
+
 needs_approval:
   - send_message

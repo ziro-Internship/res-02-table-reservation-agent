@@ -10,7 +10,7 @@ T8,4,family,true
 T9,16,indoor,true
 T10,2,outdoor,false
 T11,14,AC,true
-T12,16,family,true
+T12,16,private_dining,true
 T13,10,indoor,true
 T14,12,family,true
 T15,2,indoor,true
@@ -43,7 +43,7 @@ T41,8,AC,true
 T42,4,AC,true
 T43,6,outdoor,true
 T44,14,AC,true
-T45,16,indoor,true
+T45,16,private_dining,true
 T46,16,outdoor,true
 T47,16,outdoor,true
 T48,12,family,true

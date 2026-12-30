@@ -51,8 +51,12 @@ def test_prompt_loads_dynamic_restaurant_context(tmp_path: Path):
     assert messages[-1].content == "Hello"
 
 
-def test_prompt_uses_safe_defaults_for_optional_missing_config():
-    context = load_restaurant_context()
+def test_prompt_uses_safe_defaults_for_optional_missing_config(tmp_path: Path):
+    minimal = _write_config(
+        tmp_path / "minimal.yaml",
+        yaml.safe_dump({"client_name": "Demo Client"}),
+    )
+    context = load_restaurant_context(minimal)
 
     assert context["restaurant_name"] == "Demo Client"
     assert context["cuisine"] == "Not specified in the client configuration"

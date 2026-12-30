@@ -11,6 +11,7 @@ from typing import Any
 
 import psycopg
 
+from app.config import get_client_config
 from app.tools import reservation_tools as read_tools
 
 logger = logging.getLogger(__name__)
@@ -18,8 +19,16 @@ logger = logging.getLogger(__name__)
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 TABLES_CSV = DATA_DIR / "tables.csv"
 RESERVATIONS_CSV = DATA_DIR / "reservations.csv"
+_DEFAULT_TABLES_CSV = TABLES_CSV
+_DEFAULT_RESERVATIONS_CSV = RESERVATIONS_CSV
 
 SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS app_metadata (
+    key VARCHAR(64) PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS tables (
     table_id VARCHAR(16) PRIMARY KEY,
     capacity INTEGER NOT NULL CHECK (capacity >= 1),
@@ -85,18 +94,44 @@ def init_schema_and_seed(
     tables_csv: Path | None = None,
     reservations_csv: Path | None = None,
 ) -> dict[str, int]:
-    """Initialize PostgreSQL tables and idempotently seed synthetic data."""
-    t_path = tables_csv or TABLES_CSV
-    r_path = reservations_csv or RESERVATIONS_CSV
+    """Initialize PostgreSQL tables and idempotently seed synthetic data for the active client."""
+    cfg = get_client_config()
+    t_path = tables_csv or (
+        TABLES_CSV if TABLES_CSV != _DEFAULT_TABLES_CSV else cfg.tables_csv
+    )
+    r_path = reservations_csv or (
+        RESERVATIONS_CSV
+        if RESERVATIONS_CSV != _DEFAULT_RESERVATIONS_CSV
+        else cfg.reservations_csv
+    )
+    client_key = f"{cfg.restaurant_name}|{t_path.name}"
     seeded = {"tables_inserted": 0, "reservations_inserted": 0}
 
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(SCHEMA_SQL)
+            cur.execute(
+                "SELECT value FROM app_metadata WHERE key = 'active_client_config'"
+            )
+            row = cur.fetchone()
+            previous_client = row[0] if row else None
+            if previous_client is not None and previous_client != client_key:
+                # Safe client-specific reset so Client A and Client B tables never mix.
+                cur.execute("DELETE FROM reservations")
+                cur.execute("DELETE FROM tables")
 
+            seeded_table_ids: set[str] = set()
             if t_path.exists():
                 with t_path.open(newline="", encoding="utf-8-sig") as fh:
-                    for row in csv.DictReader(fh):
+                    for row_data in csv.DictReader(fh):
+                        tid = row_data["table_id"].strip()
+                        seeded_table_ids.add(tid)
+                        raw_active = row_data.get("is_active")
+                        is_active = (
+                            True
+                            if raw_active is None or not raw_active.strip()
+                            else raw_active.strip().lower() == "true"
+                        )
                         cur.execute(
                             """
                             INSERT INTO tables (table_id, capacity, section, is_active)
@@ -104,17 +139,20 @@ def init_schema_and_seed(
                             ON CONFLICT (table_id) DO NOTHING
                             """,
                             (
-                                row["table_id"].strip(),
-                                int(row["capacity"]),
-                                row["section"].strip(),
-                                row["is_active"].strip().lower() == "true",
+                                tid,
+                                int(row_data["capacity"]),
+                                row_data["section"].strip(),
+                                is_active,
                             ),
                         )
                         seeded["tables_inserted"] += cur.rowcount
 
             if r_path.exists():
                 with r_path.open(newline="", encoding="utf-8-sig") as fh:
-                    for row in csv.DictReader(fh):
+                    for row_data in csv.DictReader(fh):
+                        tid = row_data["table_id"].strip()
+                        if seeded_table_ids and tid not in seeded_table_ids:
+                            continue
                         cur.execute(
                             """
                             INSERT INTO reservations (
@@ -126,22 +164,32 @@ def init_schema_and_seed(
                             ON CONFLICT (reservation_id) DO NOTHING
                             """,
                             (
-                                row["reservation_id"].strip(),
-                                row["guest_name"].strip(),
-                                row["guest_phone"].strip(),
-                                int(row["party_size"]),
-                                row["booking_time"].strip(),
-                                row["table_id"].strip(),
-                                row["status"].strip(),
-                                row["created_at"].strip(),
-                                row["updated_at"].strip(),
-                                row["special_requests"].strip() or None,
-                                row["approval_required"].strip().lower() == "true",
-                                row["approved_by"].strip() or None,
-                                row["approved_at"].strip() or None,
+                                row_data["reservation_id"].strip(),
+                                row_data["guest_name"].strip(),
+                                row_data["guest_phone"].strip(),
+                                int(row_data["party_size"]),
+                                row_data["booking_time"].strip(),
+                                tid,
+                                row_data["status"].strip(),
+                                row_data["created_at"].strip(),
+                                row_data["updated_at"].strip(),
+                                row_data["special_requests"].strip() or None,
+                                row_data["approval_required"].strip().lower() == "true",
+                                row_data["approved_by"].strip() or None,
+                                row_data["approved_at"].strip() or None,
                             ),
                         )
                         seeded["reservations_inserted"] += cur.rowcount
+
+            cur.execute(
+                """
+                INSERT INTO app_metadata (key, value, updated_at)
+                VALUES ('active_client_config', %s, NOW())
+                ON CONFLICT (key) DO UPDATE
+                SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at
+                """,
+                (client_key,),
+            )
         conn.commit()
     return seeded
 
@@ -166,9 +214,11 @@ def pg_find_available_tables(
     booking_datetime: datetime,
     requested_section: str | None = None,
 ) -> dict[str, Any]:
-    """Query PostgreSQL for active, capacity-matched tables without 90-min overlaps."""
-    requested_end = booking_datetime + read_tools.SLOT_DURATION
-    overlap_window_start = booking_datetime - read_tools.SLOT_DURATION
+    """Query PostgreSQL for active, capacity-matched tables without overlapping blocks."""
+    cfg = get_client_config()
+    block_duration = cfg.total_block_duration
+    requested_end = booking_datetime + block_duration
+    overlap_window_start = booking_datetime - block_duration
 
     try:
         with get_connection() as conn:
@@ -261,11 +311,12 @@ def pg_get_reservation_by_phone(normalized_phone: str) -> dict[str, Any]:
             "error": "Unable to read reservations due to a database error.",
         }
 
+    cfg = get_client_config()
     reservations: list[dict[str, Any]] = []
     for res_id, guest_phone, booking_dt, party_size, table_id, status, section in rows:
         if isinstance(booking_dt, str):
             booking_dt = read_tools._parse_aware_datetime(booking_dt)
-        local_dt = booking_dt.astimezone(read_tools.INDIA_TIMEZONE)
+        local_dt = booking_dt.astimezone(cfg.timezone)
         reservations.append(
             {
                 "reservation_id": str(res_id),
@@ -355,6 +406,7 @@ def pg_save_reservation(
                                 "message": "The party size exceeds the selected table's capacity.",
                             }
 
+                        block_duration = get_client_config().total_block_duration
                         cur.execute(
                             """
                             SELECT 1 FROM reservations
@@ -364,8 +416,8 @@ def pg_save_reservation(
                             """,
                             (
                                 clean_table_id,
-                                local_dt - read_tools.SLOT_DURATION,
-                                local_dt + read_tools.SLOT_DURATION,
+                                local_dt - block_duration,
+                                local_dt + block_duration,
                             ),
                         )
                         if cur.fetchone() is not None:
@@ -508,7 +560,7 @@ def pg_save_reservation(
                             booking_time, require_future=True
                         )
                     else:
-                        updated_dt = cur_booking_dt.astimezone(read_tools.INDIA_TIMEZONE)
+                        updated_dt = cur_booking_dt.astimezone(get_client_config().timezone)
 
                     cur.execute(
                         "SELECT capacity, is_active FROM tables WHERE table_id = %s FOR UPDATE",
@@ -523,6 +575,7 @@ def pg_save_reservation(
                             "message": "Requested table is unavailable or lacks capacity.",
                         }
 
+                    block_duration = get_client_config().total_block_duration
                     cur.execute(
                         """
                         SELECT 1 FROM reservations
@@ -534,8 +587,8 @@ def pg_save_reservation(
                         (
                             updated_table,
                             reservation_id,
-                            updated_dt - read_tools.SLOT_DURATION,
-                            updated_dt + read_tools.SLOT_DURATION,
+                            updated_dt - block_duration,
+                            updated_dt + block_duration,
                         ),
                     )
                     if cur.fetchone() is not None:
