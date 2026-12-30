@@ -25,6 +25,22 @@ from app.db import get_connection
 class PostgresCheckpointSaver(BaseCheckpointSaver[str]):
     """Persist LangGraph checkpoints and pending writes in PostgreSQL."""
 
+    def _loads_metadata(
+        self,
+        metadata_type: str | None,
+        raw_metadata: bytes | bytearray | memoryview,
+    ) -> CheckpointMetadata:
+        raw_bytes = bytes(raw_metadata)
+        if isinstance(metadata_type, str) and metadata_type.strip():
+            return self.serde.loads_typed((metadata_type.strip(), raw_bytes))
+
+        # Legacy rows created before metadata_type existed:
+        # JSON objects start with '{' (0x7b); msgpack maps start with 0x80..0x8f / 0xde / 0xdf.
+        # Avoid silent cross-format fallback so corrupted payloads raise cleanly.
+        if raw_bytes.lstrip().startswith(b"{"):
+            return self.serde.loads_typed(("json", raw_bytes))
+        return self.serde.loads_typed(("msgpack", raw_bytes))
+
     def get_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
         thread_id = str(config["configurable"]["thread_id"])
         checkpoint_ns = str(config["configurable"].get("checkpoint_ns", ""))
@@ -36,7 +52,7 @@ class PostgresCheckpointSaver(BaseCheckpointSaver[str]):
                     cur.execute(
                         """
                         SELECT thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id,
-                               type, checkpoint, metadata
+                               type, checkpoint, metadata_type, metadata
                         FROM langgraph_checkpoints
                         WHERE thread_id = %s AND checkpoint_ns = %s AND checkpoint_id = %s
                         """,
@@ -46,7 +62,7 @@ class PostgresCheckpointSaver(BaseCheckpointSaver[str]):
                     cur.execute(
                         """
                         SELECT thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id,
-                               type, checkpoint, metadata
+                               type, checkpoint, metadata_type, metadata
                         FROM langgraph_checkpoints
                         WHERE thread_id = %s AND checkpoint_ns = %s
                         ORDER BY checkpoint_id DESC
@@ -65,6 +81,7 @@ class PostgresCheckpointSaver(BaseCheckpointSaver[str]):
                     r_parent_id,
                     r_type,
                     r_checkpoint,
+                    r_metadata_type,
                     r_metadata,
                 ) = row
 
@@ -80,7 +97,7 @@ class PostgresCheckpointSaver(BaseCheckpointSaver[str]):
                 write_rows = cur.fetchall()
 
         checkpoint = self.serde.loads_typed((r_type, bytes(r_checkpoint)))
-        metadata = self.serde.loads_typed(("json", bytes(r_metadata)))
+        metadata = self._loads_metadata(r_metadata_type, r_metadata)
         pending_writes = [
             (task_id, channel, self.serde.loads_typed((w_type, bytes(w_val))))
             for task_id, channel, w_type, w_val in write_rows
@@ -138,7 +155,7 @@ class PostgresCheckpointSaver(BaseCheckpointSaver[str]):
                 cur.execute(
                     f"""
                     SELECT thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id,
-                           type, checkpoint, metadata
+                           type, checkpoint, metadata_type, metadata
                     FROM langgraph_checkpoints
                     {where_sql}
                     ORDER BY checkpoint_id DESC
@@ -148,8 +165,17 @@ class PostgresCheckpointSaver(BaseCheckpointSaver[str]):
                 )
                 rows = cur.fetchall()
 
-        for r_thread, r_ns, r_id, r_parent_id, r_type, r_checkpoint, r_metadata in rows:
-            metadata = self.serde.loads_typed(("json", bytes(r_metadata)))
+        for (
+            r_thread,
+            r_ns,
+            r_id,
+            r_parent_id,
+            r_type,
+            r_checkpoint,
+            r_metadata_type,
+            r_metadata,
+        ) in rows:
+            metadata = self._loads_metadata(r_metadata_type, r_metadata)
             if filter and not all(metadata.get(k) == v for k, v in filter.items()):
                 continue
             checkpoint = self.serde.loads_typed((r_type, bytes(r_checkpoint)))
@@ -191,7 +217,7 @@ class PostgresCheckpointSaver(BaseCheckpointSaver[str]):
         parent_id = config["configurable"].get("checkpoint_id")
 
         c_type, c_bytes = self.serde.dumps_typed(checkpoint)
-        _, m_bytes = self.serde.dumps_typed(get_checkpoint_metadata(config, metadata))
+        m_type, m_bytes = self.serde.dumps_typed(get_checkpoint_metadata(config, metadata))
 
         with get_connection() as conn:
             with conn.cursor() as cur:
@@ -199,13 +225,14 @@ class PostgresCheckpointSaver(BaseCheckpointSaver[str]):
                     """
                     INSERT INTO langgraph_checkpoints (
                         thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id,
-                        type, checkpoint, metadata
+                        type, checkpoint, metadata_type, metadata
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (thread_id, checkpoint_ns, checkpoint_id)
                     DO UPDATE SET
                         type = EXCLUDED.type,
                         checkpoint = EXCLUDED.checkpoint,
+                        metadata_type = EXCLUDED.metadata_type,
                         metadata = EXCLUDED.metadata
                     """,
                     (
@@ -215,6 +242,7 @@ class PostgresCheckpointSaver(BaseCheckpointSaver[str]):
                         parent_id,
                         c_type,
                         c_bytes,
+                        m_type,
                         m_bytes,
                     ),
                 )

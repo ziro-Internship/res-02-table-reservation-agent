@@ -36,10 +36,14 @@ CREATE TABLE IF NOT EXISTS langgraph_checkpoints (
     parent_checkpoint_id VARCHAR(128),
     type VARCHAR(64) NOT NULL,
     checkpoint BYTEA NOT NULL,
+    metadata_type VARCHAR(64),
     metadata BYTEA NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id)
 );
+
+ALTER TABLE langgraph_checkpoints
+ADD COLUMN IF NOT EXISTS metadata_type VARCHAR(64);
 
 CREATE TABLE IF NOT EXISTS langgraph_writes (
     thread_id VARCHAR(128) NOT NULL,
