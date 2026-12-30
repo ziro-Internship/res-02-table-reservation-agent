@@ -113,3 +113,73 @@ async def test_reminders_deliver_once_and_mark_sent(monkeypatch):
     )
     assert res == {"checked": 1, "sent": 1, "skipped": 0}
     assert marked == [("11111111-1111-4111-8111-111111111111", "telegram")]
+
+
+def test_schema_sql_creates_tables_in_valid_foreign_key_order():
+    sql = db_module.SCHEMA_SQL
+    expected_order = [
+        "CREATE TABLE IF NOT EXISTS app_metadata",
+        "CREATE TABLE IF NOT EXISTS langgraph_checkpoints",
+        "CREATE TABLE IF NOT EXISTS langgraph_writes",
+        "CREATE TABLE IF NOT EXISTS telegram_updates",
+        "CREATE TABLE IF NOT EXISTS tables",
+        "CREATE TABLE IF NOT EXISTS reservations",
+        "CREATE TABLE IF NOT EXISTS reservation_reminders",
+    ]
+    positions = [sql.index(stmt) for stmt in expected_order]
+    assert positions == sorted(positions)
+
+
+def test_repeated_init_schema_and_seed_is_safe_on_empty_production_db(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://res_user:secret@db:5432/res_agent")
+    monkeypatch.setenv("CLIENT_CONFIG_PATH", "config/client.yaml")
+    clear_client_config_cache()
+
+    state = {"tables_count": 0, "client": None}
+
+    class IdempotentCursor:
+        rowcount = 1
+
+        def __init__(self):
+            self._next = None
+
+        def execute(self, sql, params=None):
+            if "SELECT value FROM app_metadata" in sql:
+                self._next = (state["client"],) if state["client"] else None
+            elif "SELECT COUNT(*) FROM tables" in sql:
+                self._next = (state["tables_count"],)
+            elif "INSERT INTO tables" in sql:
+                state["tables_count"] += 1
+                self.rowcount = 1
+            elif "INSERT INTO app_metadata" in sql and params:
+                state["client"] = params[0]
+
+        def fetchone(self):
+            return self._next
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class IdempotentConn:
+        def cursor(self):
+            return IdempotentCursor()
+
+        def commit(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(db_module.psycopg, "connect", lambda *_a, **_kw: IdempotentConn())
+
+    first = db_module.init_schema_and_seed()
+    second = db_module.init_schema_and_seed()
+    assert first == {"tables_inserted": 50, "reservations_inserted": 0}
+    assert second == {"tables_inserted": 0, "reservations_inserted": 0}

@@ -58,12 +58,6 @@ CREATE TABLE IF NOT EXISTS telegram_updates (
     processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS reservation_reminders (
-    reservation_id UUID PRIMARY KEY REFERENCES reservations(reservation_id) ON DELETE CASCADE,
-    channel VARCHAR(32) NOT NULL,
-    sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
 CREATE TABLE IF NOT EXISTS tables (
     table_id VARCHAR(16) PRIMARY KEY,
     capacity INTEGER NOT NULL CHECK (capacity >= 1),
@@ -85,6 +79,12 @@ CREATE TABLE IF NOT EXISTS reservations (
     approval_required BOOLEAN NOT NULL DEFAULT FALSE,
     approved_by VARCHAR(64),
     approved_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS reservation_reminders (
+    reservation_id UUID PRIMARY KEY REFERENCES reservations(reservation_id) ON DELETE CASCADE,
+    channel VARCHAR(32) NOT NULL,
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 """
 

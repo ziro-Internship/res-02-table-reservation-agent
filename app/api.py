@@ -105,12 +105,18 @@ async def lifespan(_app: FastAPI):
     """Validate config and initialize PostgreSQL schema on startup."""
     validate_startup_environment()
     if is_database_configured():
-        if wait_for_db(max_attempts=5, delay_seconds=1.0):
+        db_ready = wait_for_db(max_attempts=5, delay_seconds=1.0)
+        if not db_ready:
+            if is_production_env():
+                raise RuntimeError("PostgreSQL database is unreachable during production startup.")
+        else:
             try:
                 init_schema_and_seed()
                 logger.info("startup_db_ready")
             except Exception:
                 logger.exception("startup_db_init_failed")
+                if is_production_env():
+                    raise
     yield
 
 

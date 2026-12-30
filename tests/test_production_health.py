@@ -43,3 +43,19 @@ def test_startup_validation_requires_database_url_in_production(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with pytest.raises(RuntimeError, match="DATABASE_URL"):
         validate_startup_environment()
+
+
+@pytest.mark.anyio
+async def test_production_lifespan_fails_fast_when_db_init_fails(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://res_user:secret@db:5432/res_agent")
+    monkeypatch.setattr(api_module, "wait_for_db", lambda **_kw: True)
+    monkeypatch.setattr(
+        api_module,
+        "init_schema_and_seed",
+        lambda: (_ for _ in ()).throw(RuntimeError("schema failure")),
+    )
+
+    with pytest.raises(RuntimeError, match="schema failure"):
+        async with api_module.lifespan(app):
+            pass
