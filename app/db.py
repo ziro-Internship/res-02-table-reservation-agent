@@ -29,6 +29,41 @@ CREATE TABLE IF NOT EXISTS app_metadata (
     updated_at TIMESTAMPTZ NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS langgraph_checkpoints (
+    thread_id VARCHAR(128) NOT NULL,
+    checkpoint_ns VARCHAR(128) NOT NULL DEFAULT '',
+    checkpoint_id VARCHAR(128) NOT NULL,
+    parent_checkpoint_id VARCHAR(128),
+    type VARCHAR(64) NOT NULL,
+    checkpoint BYTEA NOT NULL,
+    metadata BYTEA NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id)
+);
+
+CREATE TABLE IF NOT EXISTS langgraph_writes (
+    thread_id VARCHAR(128) NOT NULL,
+    checkpoint_ns VARCHAR(128) NOT NULL DEFAULT '',
+    checkpoint_id VARCHAR(128) NOT NULL,
+    task_id VARCHAR(128) NOT NULL,
+    idx INTEGER NOT NULL,
+    channel VARCHAR(128) NOT NULL,
+    type VARCHAR(64) NOT NULL,
+    value BYTEA NOT NULL,
+    PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id, task_id, idx)
+);
+
+CREATE TABLE IF NOT EXISTS telegram_updates (
+    update_id BIGINT PRIMARY KEY,
+    processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS reservation_reminders (
+    reservation_id UUID PRIMARY KEY REFERENCES reservations(reservation_id) ON DELETE CASCADE,
+    channel VARCHAR(32) NOT NULL,
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS tables (
     table_id VARCHAR(16) PRIMARY KEY,
     capacity INTEGER NOT NULL CHECK (capacity >= 1),
@@ -64,12 +99,17 @@ def is_database_configured() -> bool:
     return bool(get_database_url())
 
 
+def is_production_env() -> bool:
+    """Return True when running in production mode."""
+    return os.getenv("APP_ENV", "").strip().lower() == "production"
+
+
 def get_connection() -> psycopg.Connection[Any]:
     """Open a PostgreSQL connection using DATABASE_URL."""
     db_url = get_database_url()
     if not db_url:
         raise ValueError("DATABASE_URL is not configured.")
-    return psycopg.connect(db_url, connect_timeout=3)
+    return psycopg.connect(db_url, connect_timeout=5)
 
 
 def wait_for_db(max_attempts: int = 10, delay_seconds: float = 1.0) -> bool:
@@ -93,9 +133,15 @@ def init_schema_and_seed(
     *,
     tables_csv: Path | None = None,
     reservations_csv: Path | None = None,
+    allow_client_reset: bool | None = None,
 ) -> dict[str, int]:
-    """Initialize PostgreSQL tables and idempotently seed synthetic data for the active client."""
+    """Initialize PostgreSQL schema and safely seed initial data.
+
+    In production (APP_ENV=production), destructive table/reservation resets and
+    synthetic reservation seeding are strictly disabled.
+    """
     cfg = get_client_config()
+    prod = is_production_env()
     t_path = tables_csv or (
         TABLES_CSV if TABLES_CSV != _DEFAULT_TABLES_CSV else cfg.tables_csv
     )
@@ -106,6 +152,7 @@ def init_schema_and_seed(
     )
     client_key = f"{cfg.restaurant_name}|{t_path.name}"
     seeded = {"tables_inserted": 0, "reservations_inserted": 0}
+    can_reset = (not prod) if allow_client_reset is None else (allow_client_reset and not prod)
 
     with get_connection() as conn:
         with conn.cursor() as cur:
@@ -116,12 +163,25 @@ def init_schema_and_seed(
             row = cur.fetchone()
             previous_client = row[0] if row else None
             if previous_client is not None and previous_client != client_key:
-                # Safe client-specific reset so Client A and Client B tables never mix.
-                cur.execute("DELETE FROM reservations")
-                cur.execute("DELETE FROM tables")
+                if prod:
+                    raise RuntimeError(
+                        f"Production database is bound to '{previous_client}' and cannot be "
+                        f"destructively reset to '{client_key}'."
+                    )
+                if can_reset:
+                    # Safe non-production client-specific reset so Client A and Client B tables never mix.
+                    cur.execute("DELETE FROM reservations")
+                    cur.execute("DELETE FROM tables")
+
+            seed_tables = True
+            if prod:
+                cur.execute("SELECT COUNT(*) FROM tables")
+                count_row = cur.fetchone()
+                if count_row and int(count_row[0]) > 0:
+                    seed_tables = False
 
             seeded_table_ids: set[str] = set()
-            if t_path.exists():
+            if seed_tables and t_path.exists():
                 with t_path.open(newline="", encoding="utf-8-sig") as fh:
                     for row_data in csv.DictReader(fh):
                         tid = row_data["table_id"].strip()
@@ -147,7 +207,7 @@ def init_schema_and_seed(
                         )
                         seeded["tables_inserted"] += cur.rowcount
 
-            if r_path.exists():
+            if not prod and r_path.exists():
                 with r_path.open(newline="", encoding="utf-8-sig") as fh:
                     for row_data in csv.DictReader(fh):
                         tid = row_data["table_id"].strip()

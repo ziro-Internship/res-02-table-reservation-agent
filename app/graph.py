@@ -8,6 +8,7 @@
 - tools:          runs validated tools and gives results back to the agent.
 """
 import json
+import os
 from typing import Any
 
 from langchain_core.messages import AIMessage, ToolMessage
@@ -16,6 +17,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt
 
+from app.db import is_database_configured, is_production_env
 from app.guardrails import evaluate_approval_requirement, validate_tool_call
 from app.llm import get_bound_llm
 from app.prompts import build_system_prompt
@@ -56,6 +58,20 @@ def make_call_model(llm: Any | None = None):
         return {"messages": [reply]}
 
     return call_model
+
+
+def default_checkpointer() -> Any:
+    """Use durable PostgreSQL checkpointing in production, else MemorySaver."""
+    use_pg = os.getenv("USE_POSTGRES_CHECKPOINTER", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    if is_database_configured() and (is_production_env() or use_pg):
+        from app.checkpointer import PostgresCheckpointSaver
+
+        return PostgresCheckpointSaver()
+    return MemorySaver()
 
 
 def build_graph(llm: Any | None = None, checkpointer: Any | None = None):
@@ -273,7 +289,7 @@ def build_graph(llm: Any | None = None, checkpointer: Any | None = None):
         {"tools": "tools", "agent": "agent"},
     )
     workflow.add_edge("tools", "agent")
-    return workflow.compile(checkpointer=checkpointer or MemorySaver())
+    return workflow.compile(checkpointer=checkpointer or default_checkpointer())
 
 
 if __name__ == "__main__":

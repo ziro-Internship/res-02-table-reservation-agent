@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Table Reservation Concierge</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">R</div>
+        <div>
+          <h1 id="restaurant-name">Restaurant Concierge</h1>
+          <p id="restaurant-meta" class="subtitle">Loading restaurant details...</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="status-pill" id="connection-status">Online</span>
+        <button type="button" id="new-chat-btn" class="ghost-btn">New Session</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="chat-panel" aria-label="Reservation Chat">
+        <div id="messages" class="messages" role="log" aria-live="polite"></div>
+
+        <div id="typing-indicator" class="typing-indicator hidden" aria-hidden="true">
+          <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          <span class="typing-label">Checking availability...</span>
+        </div>
+
+        <div id="error-banner" class="error-banner hidden" role="alert">
+          <span id="error-text"></span>
+          <button type="button" id="retry-btn" class="retry-btn">Retry</button>
+        </div>
+
+        <form id="chat-form" class="composer" novalidate>
+          <textarea
+            id="message-input"
+            rows="1"
+            maxlength="4000"
+            placeholder="Ask to book, modify, or cancel a table (Enter to send)..."
+            aria-label="Your message"
+          ></textarea>
+          <button type="submit" id="send-btn" class="send-btn">Send</button>
+        </form>
+      </section>
+
+      <aside class="booking-sidebar" aria-label="Reservation Summary">
+        <div class="card">
+          <h2>Booking Summary</h2>
+          <dl class="summary-list">
+            <div><dt>Restaurant</dt><dd id="sum-restaurant">—</dd></div>
+            <div><dt>Date</dt><dd id="sum-date">—</dd></div>
+            <div><dt>Time</dt><dd id="sum-time">—</dd></div>
+            <div><dt>Guests</dt><dd id="sum-guests">—</dd></div>
+            <div><dt>Section</dt><dd id="sum-section">—</dd></div>
+            <div><dt>Status</dt><dd id="sum-status"><span class="badge badge-neutral">Not booked</span></dd></div>
+          </dl>
+        </div>
+        <div class="card quick-prompts">
+          <h3>Quick Actions</h3>
+          <button type="button" class="chip" data-prompt="I'd like to book a table for 4 tomorrow at 7:00 PM.">Book for 4 tomorrow</button>
+          <button type="button" class="chip" data-prompt="What are your opening hours and seating sections?">Hours &amp; sections</button>
+          <button type="button" class="chip" data-prompt="I need to check or cancel my existing reservation.">Check / cancel booking</button>
+        </div>
+      </aside>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -226,7 +226,8 @@ async def handle_webchat_message(
         config=config,
     )
     response_text, status, pending_action = extract_assistant_response(out)
-    return {
+    booking_summary = _extract_booking_summary(out, status, pending_action)
+    result: dict[str, Any] = {
         "sender_id": normalized_sender,
         "thread_id": normalized_thread,
         "response": response_text,
@@ -234,3 +235,77 @@ async def handle_webchat_message(
         "status": status,
         "pending_action": pending_action,
     }
+    if booking_summary is not None:
+        result["booking_summary"] = booking_summary
+    return result
+
+
+def _extract_booking_summary(
+    out: dict[str, Any] | Any,
+    status: str,
+    pending_action: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not isinstance(out, dict):
+        return None
+    if pending_action and pending_action.get("name") == "save_reservation":
+        args = pending_action.get("args") or {}
+        dt_str = str(args.get("booking_time") or "")
+        date_part, time_part = _split_date_time(dt_str)
+        return {
+            "date": date_part,
+            "time": time_part,
+            "party_size": args.get("party_size"),
+            "section": args.get("section"),
+            "confirmed": False,
+        }
+
+    messages = out.get("messages")
+    if not isinstance(messages, list):
+        return None
+    last_human_idx = -1
+    for idx in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[idx], HumanMessage):
+            last_human_idx = idx
+            break
+    turn_messages = messages[last_human_idx + 1 :]
+    calls_by_id: dict[str, dict[str, Any]] = {}
+    for msg in turn_messages:
+        if isinstance(msg, AIMessage):
+            for call in getattr(msg, "tool_calls", None) or []:
+                cid = call.get("id")
+                if isinstance(cid, str) and cid:
+                    calls_by_id[cid] = call
+
+    for msg in reversed(turn_messages):
+        if not isinstance(msg, ToolMessage):
+            continue
+        call = calls_by_id.get(getattr(msg, "tool_call_id", "") or "")
+        if not call or call.get("name") != "save_reservation":
+            continue
+        try:
+            payload = json.loads(msg.content) if isinstance(msg.content, str) else msg.content
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if isinstance(payload, dict) and payload.get("success") is True and status == "success":
+            args = call.get("args") or {}
+            date_part, time_part = _split_date_time(str(args.get("booking_time") or ""))
+            return {
+                "date": date_part,
+                "time": time_part,
+                "party_size": args.get("party_size"),
+                "section": args.get("section"),
+                "table_id": payload.get("table_id") or args.get("table_id"),
+                "reservation_id": payload.get("reservation_id"),
+                "confirmed": payload.get("status") == "confirmed",
+            }
+    return None
+
+
+def _split_date_time(raw_iso: str) -> tuple[str | None, str | None]:
+    if not raw_iso:
+        return None, None
+    try:
+        dt = datetime.fromisoformat(raw_iso)
+        return dt.strftime("%Y-%m-%d"), dt.strftime("%H:%M")
+    except ValueError:
+        return raw_iso, None

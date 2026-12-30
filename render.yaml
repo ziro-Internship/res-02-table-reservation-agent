@@ -1,0 +1,68 @@
+# Render Blueprint for RES-02 Table Reservation Agent
+# Docs: https://render.com/docs/blueprint-spec
+
+databases:
+  - name: res-02-db
+    databaseName: res_agent
+    user: res_user
+    plan: free
+
+services:
+  - type: web
+    name: res-02-web
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerCommand: uvicorn app.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: res-02-db
+          property: connectionString
+      - key: APP_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: CLIENT_CONFIG_PATH
+        value: config/client.yaml
+      - key: LLM_MODEL
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: TELEGRAM_MANAGER_CHAT_ID
+        sync: false
+      - key: LANGFUSE_PUBLIC_KEY
+        sync: false
+      - key: LANGFUSE_SECRET_KEY
+        sync: false
+      - key: LANGFUSE_HOST
+        value: https://cloud.langfuse.com
+
+  - type: cron
+    name: res-02-reminders
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python -m app.reminders
+    schedule: "*/15 * * * *"
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: res-02-db
+          property: connectionString
+      - key: APP_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: CLIENT_CONFIG_PATH
+        value: config/client.yaml
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
