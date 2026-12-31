@@ -115,3 +115,62 @@ async def test_send_telegram_message_success_failure_and_timeout(monkeypatch):
     )
     assert res_to["ok"] is False
     assert "timed out" in res_to["error"].lower()
+
+
+def test_telegram_webhook_auth_edge_cases_and_safe_logging(monkeypatch, caplog):
+    class FakeGraph:
+        async def ainvoke(self, payload, config):
+            return {"messages": [AIMessage(content="OK")]}
+
+    monkeypatch.setattr(api_module, "graph", FakeGraph())
+    payload = {
+        "update_id": 2001,
+        "message": {"from": {"id": 777}, "chat": {"id": 777}, "text": "Hello"},
+    }
+
+    # 1. Missing TELEGRAM_WEBHOOK_SECRET in production -> 401
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("TELEGRAM_WEBHOOK_SECRET", raising=False)
+    with caplog.at_level("WARNING", logger="app.channels.telegram"):
+        r_missing_env = client.post(
+            "/webhooks/telegram",
+            headers={"X-Telegram-Bot-Api-Secret-Token": "any-header"},
+            json=payload,
+        )
+    assert r_missing_env.status_code == 401
+    assert "secret_configured=False header_present=True authenticated=False" in caplog.text
+
+    # 2. Missing incoming header when secret is configured -> 401
+    caplog.clear()
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "prod-secret-xyz")
+    with caplog.at_level("WARNING", logger="app.channels.telegram"):
+        r_missing_hdr = client.post("/webhooks/telegram", json=payload)
+    assert r_missing_hdr.status_code == 401
+    assert "secret_configured=True header_present=False authenticated=False" in caplog.text
+    assert "prod-secret-xyz" not in caplog.text
+
+    # 3. Incorrect incoming header -> 401
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="app.channels.telegram"):
+        r_wrong_hdr = client.post(
+            "/webhooks/telegram",
+            headers={"X-Telegram-Bot-Api-Secret-Token": "wrong-secret"},
+            json=payload,
+        )
+    assert r_wrong_hdr.status_code == 401
+    assert "secret_configured=True header_present=True authenticated=False" in caplog.text
+    assert "prod-secret-xyz" not in caplog.text
+    assert "wrong-secret" not in caplog.text
+
+    # 4. Correct incoming header -> 200
+    caplog.clear()
+    with caplog.at_level("INFO", logger="app.channels.telegram"):
+        r_ok = client.post(
+            "/webhooks/telegram",
+            headers={"X-Telegram-Bot-Api-Secret-Token": "prod-secret-xyz"},
+            json=payload,
+        )
+    assert r_ok.status_code == 200
+    assert r_ok.json() == {"status": "ok", "processed": 1}
+    assert "secret_configured=True header_present=True authenticated=True" in caplog.text
+    assert "prod-secret-xyz" not in caplog.text

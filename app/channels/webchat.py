@@ -7,6 +7,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from app.channels.response_normalizer import normalize_response_text
 from app.observability import build_traced_config
 
 SENDER_ID_PATTERN = re.compile(r"^[A-Za-z0-9_+.:-]{1,100}$")
@@ -194,9 +195,9 @@ def extract_assistant_response(
     if isinstance(messages, list):
         for msg in reversed(messages):
             if isinstance(msg, AIMessage):
-                content = msg.content if isinstance(msg.content, str) else str(msg.content or "")
-                if content.strip():
-                    return content.strip(), result_status, None
+                content = normalize_response_text(msg)
+                if content:
+                    return content, result_status, None
 
     if result_status == "error":
         return SAFE_ERROR_REPLY, "error", None

@@ -5,12 +5,15 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 import hmac
+import html
 import logging
 import os
+import re
 from typing import Any
 
 import httpx
 
+from app.channels.response_normalizer import normalize_response_text
 from app.db import get_connection, is_database_configured, is_production_env
 
 logger = logging.getLogger(__name__)
@@ -38,12 +41,45 @@ def get_telegram_manager_chat_id() -> str:
 def verify_telegram_secret(header_secret: str | None) -> bool:
     """Validate X-Telegram-Bot-Api-Secret-Token against TELEGRAM_WEBHOOK_SECRET."""
     expected = get_telegram_webhook_secret()
-    if not expected:
+    secret_configured = bool(expected)
+    header_present = isinstance(header_secret, str) and bool(header_secret.strip())
+
+    if not secret_configured:
         # Fail closed in production; allow local/unit tests when secret is unset.
-        return not is_production_env()
-    if not isinstance(header_secret, str) or not header_secret:
+        allowed = not is_production_env()
+        logger.warning(
+            "telegram_webhook_auth secret_configured=%s header_present=%s authenticated=%s",
+            secret_configured,
+            header_present,
+            allowed,
+        )
+        return allowed
+
+    if not header_present:
+        logger.warning(
+            "telegram_webhook_auth secret_configured=%s header_present=%s authenticated=%s",
+            secret_configured,
+            header_present,
+            False,
+        )
         return False
-    return hmac.compare_digest(header_secret.strip(), expected)
+
+    matched = hmac.compare_digest(header_secret.strip(), expected)
+    if matched:
+        logger.info(
+            "telegram_webhook_auth secret_configured=%s header_present=%s authenticated=%s",
+            secret_configured,
+            header_present,
+            True,
+        )
+    else:
+        logger.warning(
+            "telegram_webhook_auth secret_configured=%s header_present=%s authenticated=%s",
+            secret_configured,
+            header_present,
+            False,
+        )
+    return matched
 
 
 def extract_telegram_message(payload: dict[str, Any]) -> tuple[str, str] | None:
@@ -122,9 +158,21 @@ def clear_in_memory_updates() -> None:
     _SEEN_UPDATES.clear()
 
 
+_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+_CODE_RE = re.compile(r"`([^`\n]+)`")
+
+
+def format_telegram_html(text: str) -> str:
+    """Escape HTML safely and render basic **bold** and `code` Markdown for Telegram."""
+    escaped = html.escape(text, quote=False)
+    escaped = _CODE_RE.sub(r"<code>\1</code>", escaped)
+    escaped = _BOLD_RE.sub(r"<b>\1</b>", escaped)
+    return escaped
+
+
 async def send_telegram_message(
     chat_id: int | str,
-    text: str,
+    text: Any,
     *,
     bot_token: str | None = None,
     timeout: float = 10.0,
@@ -134,16 +182,29 @@ async def send_telegram_message(
     token = (bot_token if bot_token is not None else get_telegram_bot_token()).strip()
     if not token:
         return {"ok": False, "error": "TELEGRAM_BOT_TOKEN is not configured."}
-    if not str(chat_id).strip() or not isinstance(text, str) or not text.strip():
+    normalized_text = normalize_response_text(text)
+    if not str(chat_id).strip() or not normalized_text:
         return {"ok": False, "error": "chat_id and non-empty text are required."}
 
     url = f"{TELEGRAM_API_BASE}/bot{token}/sendMessage"
-    body = {"chat_id": str(chat_id).strip(), "text": text.strip()}
+    body: dict[str, Any] = {
+        "chat_id": str(chat_id).strip(),
+        "text": format_telegram_html(normalized_text),
+        "parse_mode": "HTML",
+    }
 
     for attempt in range(max_retries + 1):
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 resp = await client.post(url, json=body)
+            if (
+                resp.status_code == 400
+                and "parse_mode" in body
+                and attempt < max_retries
+            ):
+                # Fall back to plain text if Telegram rejects formatting entities.
+                body = {"chat_id": str(chat_id).strip(), "text": normalized_text}
+                continue
             if resp.status_code == 429 and attempt < max_retries:
                 retry_after = 1.0
                 try:

@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.channels.telegram import (
     extract_telegram_update,
     get_telegram_bot_token,
+    get_telegram_webhook_secret,
     is_duplicate_update,
     notify_manager_telegram,
     send_telegram_message,
@@ -98,6 +99,8 @@ def validate_startup_environment() -> None:
         raise RuntimeError(
             "DATABASE_URL must be configured when APP_ENV=production."
         )
+    if is_production_env() and not get_telegram_webhook_secret():
+        logger.warning("telegram_webhook_secret_missing_in_production")
 
 
 @asynccontextmanager
